@@ -1,0 +1,399 @@
+"use strict";
+
+const $ = id => document.getElementById(id);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+
+/* ---------- Dates ---------- */
+const pad = n => String(n).padStart(2, "0");
+const toKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const fromKey = k => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const fmt = options => new Intl.DateTimeFormat("en-US", options);
+const monthFmt = fmt({ month: "long", year: "numeric" });
+const longFmt = fmt({ weekday: "long", month: "long", day: "numeric", year: "numeric" });
+const dayFmt = fmt({ weekday: "short", month: "short", day: "numeric", year: "numeric" });
+const rangeFmt = fmt({ month: "short", day: "numeric", year: "numeric" });
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function period() {
+  const d = state.anchor;
+  if (state.view === "day") return [d, d];
+  if (state.view === "week") { const s = addDays(d, -d.getDay()); return [s, addDays(s, 6)]; }
+  return [new Date(d.getFullYear(), d.getMonth(), 1), new Date(d.getFullYear(), d.getMonth() + 1, 0)];
+}
+
+/* ---------- State and helpers ---------- */
+const state = { view: "month", anchor: fromKey(toKey(new Date())), filter: "" };
+let editing = null;
+
+const money = cents => new Intl.NumberFormat("en-US", { style: "currency", currency: data.currency, currencyDisplay: "narrowSymbol" }).format(cents / 100);
+const shortMoney = cents => new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(cents / 100);
+const sum = bills => bills.reduce((t, b) => t + b.cents, 0);
+const count = n => `${n.toLocaleString("en-US")} ${n === 1 ? "bill" : "bills"}`;
+const billerName = id => data.billers.find(b => b.id === id)?.name ?? "";
+const sortedBillers = () => [...data.billers].sort((a, b) => a.name.localeCompare(b.name));
+const cleanName = s => s.trim().replace(/\s+/g, " ");
+const findBiller = name => data.billers.find(b => b.name.toLowerCase() === name.toLowerCase());
+
+function parseAmount(text) {
+  const t = text.trim();
+  if (!/^(\d+|\d{1,3}(,\d{3})+)?(\.\d{1,2})?$/.test(t) || !/\d/.test(t)) return null;
+  const cents = Math.round(Number(t.replace(/,/g, "")) * 100);
+  return cents > 0 && cents <= MAX_CENTS ? cents : null;
+}
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k.startsWith("aria-")) node.setAttribute(k, v);
+    else node[k] = v;
+  }
+  node.append(...children);
+  return node;
+}
+const option = (value, label) => el("option", { value, textContent: label });
+
+/* ---------- Main screen ---------- */
+function render() {
+  const [start, end] = period();
+  const from = toKey(start), to = toKey(end);
+  if (state.filter && !billerName(state.filter)) state.filter = "";
+  const inPeriod = data.bills.filter(b => b.date >= from && b.date <= to);
+  const shown = state.filter ? inPeriod.filter(b => b.billerId === state.filter) : inPeriod;
+
+  $("period").textContent = state.view === "month" ? monthFmt.format(start)
+    : state.view === "week" ? rangeFmt.formatRange(start, end) : dayFmt.format(start);
+  const periodLabel = state.view === "day" ? "on this day" : "this " + state.view;
+  $("total").textContent = money(sum(shown));
+  $("total-note").textContent = `${count(shown.length)} ${state.filter ? "from " + billerName(state.filter) : periodLabel}`;
+  $("prev").setAttribute("aria-label", `Previous ${state.view}`);
+  $("next").setAttribute("aria-label", `Next ${state.view}`);
+  document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === state.view));
+
+  $("filter").replaceChildren(option("", "All billers"), ...sortedBillers().map(b => option(b.id, b.name)));
+  $("filter").value = state.filter;
+  $("filter").classList.toggle("active", !!state.filter);
+  $("currency").value = data.currency;
+
+  $("calendar").replaceChildren(state.view === "day" ? renderDay(shown) : renderGrid(start, end, shown));
+  renderBreakdown(inPeriod);
+}
+
+function renderGrid(start, end, shown) {
+  const byDate = new Map();
+  for (const b of shown) byDate.has(b.date) ? byDate.get(b.date).push(b) : byDate.set(b.date, [b]);
+  const week = state.view === "week";
+  const grid = el("div", { class: `grid ${state.view}` });
+  WEEKDAYS.forEach((w, i) => grid.append(el("div", { class: "weekday" + (i ? "" : " sunday"), textContent: w })));
+  const last = addDays(end, 6 - end.getDay());
+  const todayKey = toKey(new Date());
+  for (let d = addDays(start, -start.getDay()); d <= last; d = addDays(d, 1)) {
+    const key = toKey(d);
+    const num = el("span", { class: "num" + (d.getDay() ? "" : " sunday"), textContent: d.getDate() });
+    num.dataset.weekday = WEEKDAYS[d.getDay()];
+    const head = el("span", { class: "cell-head" }, num);
+    if (d < start || d > end) {
+      grid.append(el("div", { class: "cell outside", "aria-hidden": "true" }, head));
+      continue;
+    }
+    const bills = byDate.get(key) || [];
+    const total = money(sum(bills));
+    if (bills.length) head.append(el("span", { class: "cell-total", title: total },
+      el("span", { class: "cell-full", textContent: total }),
+      el("span", { class: "cell-short", textContent: shortMoney(sum(bills)) })));
+    const limit = week || bills.length <= 3 ? bills.length : 2;
+    const cell = el("button", {
+      type: "button", class: "cell" + (key === todayKey ? " is-today" : ""),
+      "aria-label": `${longFmt.format(d)}, ${bills.length ? `${count(bills.length)}, ${total}` : "no bills"}`,
+      onclick: () => openDay(key),
+    }, head, ...bills.slice(0, limit).map(b => el("span", { class: "line" },
+      el("span", { textContent: billerName(b.billerId) }), el("span", { textContent: money(b.cents) }))));
+    cell.dataset.date = key;
+    if (bills.length > limit) cell.append(el("span", { class: "more", textContent: `${bills.length - limit} more` }));
+    grid.append(cell);
+  }
+  return grid;
+}
+
+function renderDay(bills) {
+  const key = toKey(state.anchor);
+  const box = el("div", { class: "day-view" });
+  if (bills.length) box.append(el("ul", { class: "day-bills" }, ...bills.map(billRow)));
+  else box.append(el("p", { class: "quiet", textContent: state.filter ? `No bills from ${billerName(state.filter)} on this day.` : "No bills on this day." }));
+  box.append(el("button", { type: "button", class: "btn", textContent: "Add bill to this day", onclick: () => openDay(key) }));
+  return box;
+}
+
+function billRow(bill) {
+  const name = billerName(bill.billerId);
+  return el("li", {},
+    el("span", { class: "bill-name", textContent: name }),
+    el("span", { class: "bill-amount", textContent: money(bill.cents) }),
+    el("button", { type: "button", class: "link", textContent: "Edit", "aria-label": `Edit ${name}, ${money(bill.cents)}`, onclick: () => openDay(bill.date, bill.id) }),
+    el("button", { type: "button", class: "link danger", textContent: "Delete", "aria-label": `Delete ${name}, ${money(bill.cents)}`, onclick: () => deleteBill(bill) }));
+}
+
+function renderBreakdown(bills) {
+  const totals = new Map();
+  for (const b of bills) {
+    const t = totals.get(b.billerId) || { cents: 0, n: 0 };
+    t.cents += b.cents; t.n++;
+    totals.set(b.billerId, t);
+  }
+  $("breakdown").replaceChildren(...[...totals].sort((a, b) => b[1].cents - a[1].cents).map(([id, t]) =>
+    el("li", {}, el("button", {
+      type: "button", "aria-pressed": state.filter === id,
+      onclick: () => { state.filter = state.filter === id ? "" : id; render(); },
+    }, el("span", { class: "name" }, billerName(id), el("small", { textContent: count(t.n) })),
+      el("span", { class: "sum", textContent: money(t.cents) })))));
+  $("breakdown-empty").textContent = totals.size ? "" : `No bills ${state.view === "day" ? "on this day" : "this " + state.view}. Choose "Add bill" to enter one.`;
+}
+
+/* ---------- Day dialog: list, add, edit ---------- */
+const NEW = "new";
+let dialogDate = "";
+
+function openDay(key, editId = null) {
+  dialogDate = key;
+  state.anchor = fromKey(key);
+  setForm(editId);
+  render();
+  renderDialog();
+  if (!$("day-dialog").open) $("day-dialog").showModal();
+  if (editId) { $("amount").focus(); $("amount").select(); }
+  else ($("biller").value === NEW ? $("new-biller") : $("biller")).focus();
+}
+
+function renderDialog() {
+  const bills = data.bills.filter(b => b.date === dialogDate);
+  $("day-title").textContent = longFmt.format(fromKey(dialogDate));
+  $("day-total").textContent = bills.length ? `${count(bills.length)}, ${money(sum(bills))} total` : "No bills yet";
+  $("day-bills").replaceChildren(...bills.map(billRow));
+}
+
+function setForm(editId = null) {
+  const bill = editId && data.bills.find(b => b.id === editId);
+  editing = bill ? bill.id : null;
+  const billers = sortedBillers();
+  $("biller").replaceChildren(
+    ...(billers.length ? [option("", "Choose a biller")] : []),
+    ...billers.map(b => option(b.id, b.name)),
+    option(NEW, "Add a new biller…"));
+  $("biller").value = bill ? bill.billerId : billers.length ? "" : NEW;
+  $("new-biller").value = "";
+  $("amount").value = bill ? (bill.cents / 100).toFixed(2) : "";
+  $("date").value = bill ? bill.date : dialogDate;
+  $("form-title").textContent = bill ? "Edit bill" : "Add a bill";
+  $("submit").textContent = bill ? "Save changes" : "Add bill";
+  $("cancel-edit").hidden = !bill;
+  clearError();
+  toggleNewBiller();
+}
+
+function toggleNewBiller() { $("new-biller-field").hidden = $("biller").value !== NEW; }
+function clearError() {
+  $("form-error").textContent = "";
+  ["biller", "new-biller", "amount", "date"].forEach(id => $(id).removeAttribute("aria-invalid"));
+}
+function fail(id, message) {
+  clearError();
+  $("form-error").textContent = message;
+  $(id).setAttribute("aria-invalid", "true");
+  $(id).focus();
+}
+
+async function submitBill(event) {
+  event.preventDefault();
+  if ($("submit").disabled) return;
+  let billerId = $("biller").value;
+  let newName = "";
+  if (!billerId) return fail("biller", "Choose a biller, or add a new one.");
+  if (billerId === NEW) {
+    newName = cleanName($("new-biller").value);
+    if (!newName) return fail("new-biller", "Enter the biller's name.");
+  }
+  const cents = parseAmount($("amount").value);
+  if (cents === null) return fail("amount", "Enter an amount above zero, like 1250 or 1,250.50.");
+  const date = $("date").value;
+  if (!isDate(date)) return fail("date", "Enter a full date.");
+
+  const wasEditing = editing;
+  clearError();
+  $("submit").disabled = true;
+  let problem = "";
+  if (newName) ({ id: billerId, problem } = await ensureBiller(newName));
+  const bill = { id: wasEditing || uid(), date, billerId, cents };
+  if (!problem) problem = await save(() => send.bill(bill), d => ({
+    ...d, bills: d.bills.some(b => b.id === bill.id) ? d.bills.map(b => b.id === bill.id ? bill : b) : [...d.bills, bill],
+  }));
+  $("submit").disabled = false;
+  if (problem) { $("form-error").textContent = problem; pull(); return; }
+
+  const hidden = state.filter && state.filter !== billerId ? " It's hidden from the calendar by your biller filter." : "";
+  if ($("day-dialog").open) openDay(date); else render();
+  toast(`${wasEditing ? "Saved" : "Added"} ${billerName(billerId)}, ${money(cents)}.${hidden}`);
+}
+
+// Finds the saved biller with this name, or saves a new one.
+async function ensureBiller(name) {
+  const existing = findBiller(name);
+  if (existing) return { id: existing.id, problem: "" };
+  const biller = { id: uid(), name };
+  const problem = await save(() => send.biller(biller), d => ({ ...d, billers: [...d.billers, biller] }));
+  if (problem !== "DUPLICATE") return { id: biller.id, problem };
+  // Another device saved the same name first, so use that one.
+  await pull();
+  const theirs = findBiller(name);
+  return theirs ? { id: theirs.id, problem: "" } : { id: "", problem: "Not saved. Try again." };
+}
+
+async function deleteBill(bill) {
+  const name = billerName(bill.billerId);
+  const problem = await save(() => send.removeBill(bill.id), d => ({ ...d, bills: d.bills.filter(b => b.id !== bill.id) }));
+  if (problem) return toast(problem);
+  refresh();
+  // Deleting removes the focused button, so put focus somewhere useful.
+  ($("day-dialog").open ? $("biller") : $("calendar").querySelector(".day-view > .btn"))?.focus();
+  toast(`Deleted ${name}, ${money(bill.cents)}.`, async () => {
+    // The biller may have been removed since the bill was deleted.
+    let { id: billerId, problem } = billerName(bill.billerId) ? { id: bill.billerId, problem: "" } : await ensureBiller(name);
+    const restored = { ...bill, billerId };
+    if (!problem) problem = await save(() => send.bill(restored), d => ({ ...d, bills: [...d.bills, restored] }));
+    if (problem) return toast(problem);
+    refresh();
+  });
+}
+
+// Redraws after the data changed, without losing the keyboard's place in the calendar.
+function refresh() {
+  const focusedDay = document.activeElement?.dataset?.date;
+  render();
+  if (focusedDay) $("calendar").querySelector(`[data-date="${focusedDay}"]`)?.focus();
+  if (!$("day-dialog").open) return;
+  renderDialog();
+  if (editing && !data.bills.some(b => b.id === editing)) setForm();
+}
+
+/* ---------- Manage billers ---------- */
+function renderBillers() {
+  $("biller-error").textContent = "";
+  $("billers-note").textContent = data.billers.length
+    ? "Change a name to rename it on every bill. A biller can be removed once it has no bills."
+    : "No billers saved yet. They're saved here the first time you add a bill.";
+  $("biller-list").replaceChildren(...sortedBillers().map(b => {
+    const n = data.bills.filter(x => x.billerId === b.id).length;
+    return el("li", {},
+      el("input", { value: b.name, maxLength: 60, "aria-label": `Name of ${b.name}`, onchange: e => renameBiller(b.id, e.target) }),
+      el("span", { class: "quiet", textContent: count(n) }),
+      el("button", {
+        type: "button", class: "link danger", textContent: "Remove", disabled: n > 0, "aria-label": `Remove ${b.name}`,
+        onclick: async () => {
+          const problem = await save(() => send.removeBiller(b.id), d => ({ ...d, billers: d.billers.filter(x => x.id !== b.id) }));
+          if (problem) await pull();
+          renderBillers(); render();
+          $("biller-error").textContent = problem;
+        },
+      }));
+  }));
+}
+
+async function renameBiller(id, input) {
+  const name = cleanName(input.value);
+  const clash = findBiller(name);
+  if (!name || (clash && clash.id !== id)) {
+    input.value = billerName(id);
+    $("biller-error").textContent = name ? `"${name}" is already saved. Use a different name.` : "A biller needs a name.";
+    return;
+  }
+  const problem = await save(() => send.biller({ id, name }), d => ({ ...d, billers: d.billers.map(b => b.id === id ? { ...b, name } : b) }));
+  input.value = problem ? billerName(id) : name;
+  $("biller-error").textContent = problem === "DUPLICATE" ? `"${name}" is already saved. Use a different name.` : problem;
+  render();
+}
+
+/* ---------- Backup ---------- */
+function exportBackup() {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  el("a", { href: url, download: `bill-calendar-${toKey(new Date())}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function importBackup(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  let next = null;
+  try { next = validate(JSON.parse(await file.text())); } catch { /* handled below */ }
+  $("import-file").value = "";
+  if (!next) return toast("That file isn't a bill calendar backup. Nothing was changed.");
+  if (data.bills.length && !confirm(`Replace your ${count(data.bills.length)} with the ${count(next.bills.length)} in this backup?`)) return;
+  const problem = await save(() => send.everything(next), () => next);
+  if (problem) return toast(problem);
+  render();
+  toast(`Restored ${count(next.bills.length)}.`);
+}
+
+/* ---------- Toast ---------- */
+let toastTimer;
+function toast(message, undo) {
+  const box = $("toast");
+  clearTimeout(toastTimer);
+  // Inside an open modal dialog the toast must live in that dialog to be clickable.
+  if (box.matches(":popover-open")) box.hidePopover();
+  (document.querySelector("dialog[open]") || document.body).append(box);
+  $("toast-text").textContent = message;
+  $("undo").hidden = !undo;
+  $("undo").onclick = () => { hideToast(); undo?.(); };
+  box.showPopover();
+  toastTimer = setTimeout(hideToast, undo ? 8000 : 4000);
+}
+function hideToast() {
+  if ($("toast").matches(":popover-open")) $("toast").hidePopover();
+}
+
+/* ---------- Wiring ---------- */
+function move(step) {
+  const d = state.anchor;
+  if (state.view === "month") {
+    const lastDay = new Date(d.getFullYear(), d.getMonth() + step + 1, 0).getDate();
+    state.anchor = new Date(d.getFullYear(), d.getMonth() + step, Math.min(d.getDate(), lastDay));
+  } else state.anchor = addDays(d, step * (state.view === "week" ? 7 : 1));
+  render();
+}
+$("prev").onclick = () => move(-1);
+$("next").onclick = () => move(1);
+$("today").onclick = () => { state.anchor = fromKey(toKey(new Date())); render(); };
+document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { state.view = b.dataset.view; render(); });
+$("filter").onchange = e => { state.filter = e.target.value; render(); };
+$("add").onclick = () => openDay(toKey(state.anchor));
+
+$("bill-form").onsubmit = submitBill;
+$("biller").onchange = () => { clearError(); toggleNewBiller(); if ($("biller").value === NEW) $("new-biller").focus(); };
+$("date").onchange = e => {
+  if (editing || !isDate(e.target.value)) return;
+  dialogDate = e.target.value;
+  state.anchor = fromKey(dialogDate);
+  render(); renderDialog();
+};
+$("cancel-edit").onclick = () => setForm();
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
+// The grid is rebuilt while the dialog is open, so return focus to the day by date.
+$("day-dialog").onclose = () => ($("calendar").querySelector(`[data-date="${dialogDate}"]`) || $("add")).focus();
+
+$("manage").onclick = () => { renderBillers(); $("billers-dialog").showModal(); };
+$("export").onclick = exportBackup;
+$("import").onclick = () => $("import-file").click();
+$("import-file").onchange = importBackup;
+$("currency").append(...CURRENCIES.map(c => option(c, c)));
+$("currency").onchange = async e => {
+  const currency = e.target.value;
+  const problem = await save(() => send.currency(currency), d => ({ ...d, currency }));
+  render();
+  if (problem) toast(problem);
+};
+
+// Keep other open tabs in step.
+window.addEventListener("storage", e => {
+  if (!cloud && (e.key === KEY || e.key === null)) { data = readBrowser(KEY) || emptyData(); refresh(); }
+});

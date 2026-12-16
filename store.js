@@ -1,0 +1,127 @@
+"use strict";
+
+/* Where bills are kept.
+   With config.js filled in: in the account's online database, with a copy in this browser for quick opening.
+   With config.js blank: only in this browser.
+   Data shape: { billers: [{id, name}], bills: [{id, date: "YYYY-MM-DD", billerId, cents}], currency } */
+const KEY = "bill-calendar";
+const CURRENCIES = ["USD", "EUR", "GBP", "PHP", "INR", "AUD", "CAD", "NZD", "SGD", "MYR", "HKD", "ZAR", "AED", "BRL", "MXN"];
+const REGION_CURRENCY = { US: "USD", GB: "GBP", PH: "PHP", IN: "INR", AU: "AUD", CA: "CAD", NZ: "NZD", SG: "SGD", MY: "MYR", HK: "HKD", ZA: "ZAR", AE: "AED", BR: "BRL", MX: "MXN", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", IE: "EUR", NL: "EUR" };
+const MAX_CENTS = 99_999_999_999;
+
+const { supabaseUrl, supabaseKey } = window.BILL_CALENDAR_CONFIG || {};
+if (supabaseKey?.startsWith("sb_secret_")) throw new Error("config.js has a secret key. Replace it with the publishable key, and revoke the secret one in Supabase.");
+const cloud = supabaseUrl && supabaseKey ? window.supabase.createClient(supabaseUrl, supabaseKey) : null;
+
+let data = cloud ? emptyData() : readBrowser(KEY) || emptyData();
+let userId = null;
+let pending = 0;   // saves in progress
+let saves = 0;     // saves ever started, to spot replies that are older than a save
+let pulling = false;
+
+function emptyData() {
+  const region = (navigator.language || "").split("-").pop().toUpperCase();
+  return { billers: [], bills: [], currency: REGION_CURRENCY[region] || "USD" };
+}
+
+function isDate(k) {
+  if (typeof k !== "string" || !/^(19|2\d)\d\d-\d\d-\d\d$/.test(k)) return false;
+  const d = new Date(k + "T00:00:00Z");
+  return !isNaN(d) && d.toISOString().startsWith(k);
+}
+
+// Returns clean data, or null when the input isn't a bill calendar.
+function validate(raw) {
+  if (!raw || !Array.isArray(raw.billers) || !Array.isArray(raw.bills)) return null;
+  const ids = new Set(), names = new Set();
+  for (const b of raw.billers) {
+    if (!b || typeof b.id !== "string" || !b.id || b.id.length > 64 || ids.has(b.id)) return null;
+    if (typeof b.name !== "string" || !b.name.trim() || b.name.length > 60 || names.has(b.name.toLowerCase())) return null;
+    ids.add(b.id); names.add(b.name.toLowerCase());
+  }
+  const billIds = new Set();
+  for (const b of raw.bills) {
+    if (!b || typeof b.id !== "string" || !b.id || b.id.length > 64 || billIds.has(b.id) || !ids.has(b.billerId) || !isDate(b.date)
+      || !Number.isSafeInteger(b.cents) || b.cents <= 0 || b.cents > MAX_CENTS) return null;
+    billIds.add(b.id);
+  }
+  return {
+    billers: raw.billers.map(({ id, name }) => ({ id, name })),
+    bills: raw.bills.map(({ id, date, billerId, cents }) => ({ id, date, billerId, cents })),
+    currency: CURRENCIES.includes(raw.currency) ? raw.currency : emptyData().currency,
+  };
+}
+
+/* ---------- This browser ---------- */
+function readBrowser(key) {
+  let text = null;
+  try { text = localStorage.getItem(key); } catch { return null; }
+  if (text === null) return null;
+  let parsed = null;
+  try { parsed = validate(JSON.parse(text)); } catch { /* handled below */ }
+  // Keep unreadable data aside rather than overwriting it on the next save.
+  if (!parsed) try { localStorage.setItem(key + "-unreadable-" + Date.now(), text); } catch { /* storage full */ }
+  return parsed;
+}
+function writeBrowser(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
+}
+const cacheKey = () => `${KEY}:${userId}`;
+
+/* ---------- Online database ---------- */
+async function ask(query) {
+  const { data: result, error } = await query;
+  if (error) throw error;
+  return result;
+}
+const send = {
+  biller: ({ id, name }) => ask(cloud.from("billers").upsert({ id, name })),
+  removeBiller: id => ask(cloud.from("billers").delete().eq("id", id)),
+  bill: b => ask(cloud.from("bills").upsert({ id: b.id, due: b.date, biller_id: b.billerId, cents: b.cents })),
+  removeBill: id => ask(cloud.from("bills").delete().eq("id", id)),
+  currency: currency => ask(cloud.from("settings").upsert({ currency })),
+  everything: calendar => ask(cloud.rpc("replace_calendar", { calendar })),
+};
+
+// Saves one change, then shows it. `online` sends it to the database; `apply` turns the current data into the new data.
+// Returns "" when saved, or the reason it wasn't.
+async function save(online, apply) {
+  if (!cloud) {
+    const next = apply(data);
+    if (!writeBrowser(KEY, next)) return "Not saved. This browser's storage is full or blocked.";
+    data = next;
+    return "";
+  }
+  const who = userId;
+  pending++; saves++;
+  try { await online(); }
+  catch (error) {
+    if (error.code === "23505") return "DUPLICATE";
+    if (error.code === "23503") return "Not saved. That biller was changed on another device. Try again.";
+    if (error.code) return `Not saved. The database refused it (${error.code}).`;
+    return "Not saved. Check your internet connection and try again.";
+  }
+  finally { pending--; }
+  if (who !== userId) return "You were signed out.";
+  data = apply(data);
+  writeBrowser(cacheKey(), data);
+  return "";
+}
+
+// Fetches the account's bills. Returns true if it got an up-to-date copy.
+async function pull() {
+  if (!cloud || !userId || pulling || pending) return false;
+  pulling = true;
+  const who = userId, before = saves;
+  try {
+    const fresh = validate(await ask(cloud.rpc("load_calendar")));
+    // A save made meanwhile is newer than this reply; the next pull will pick up both.
+    if (!fresh || who !== userId || before !== saves) return false;
+    const changed = JSON.stringify(fresh) !== JSON.stringify(data);
+    data = fresh;
+    writeBrowser(cacheKey(), data);
+    if (changed) refresh();
+    return true;
+  } catch { return false; }
+  finally { pulling = false; }
+}

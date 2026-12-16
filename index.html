@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bill calendar</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%2314235a'/%3E%3Crect x='5' y='11' width='22' height='16' fill='%23fff'/%3E%3Crect x='17' y='18' width='7' height='6' fill='%23ffe14a'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="auth" class="auth" hidden>
+  <form id="auth-form" novalidate>
+    <h1 id="auth-title"></h1>
+    <p id="auth-message" class="auth-message" role="status"></p>
+    <div class="field" id="auth-email-field">
+      <label for="auth-email">Email</label>
+      <input id="auth-email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false">
+    </div>
+    <div class="field" id="auth-password-field">
+      <label for="auth-password">Password</label>
+      <input id="auth-password" type="password" aria-describedby="auth-hint">
+      <p id="auth-hint" class="quiet">At least 8 characters.</p>
+    </div>
+    <p id="auth-error" class="error" role="alert"></p>
+    <button type="submit" class="btn primary" id="auth-submit"></button>
+    <div class="auth-links">
+      <button type="button" class="link" data-auth="signin">Sign in</button>
+      <button type="button" class="link" data-auth="signup">Create an account</button>
+      <button type="button" class="link" data-auth="forgot">Forgot your password?</button>
+    </div>
+  </form>
+</main>
+
+<div id="loading" class="auth" hidden>
+  <p id="loading-text" role="status">Loading your bills…</p>
+  <button type="button" class="btn" id="retry" hidden>Try again</button>
+</div>
+
+<div id="app" hidden>
+<header class="masthead">
+  <h1 id="period" aria-live="polite"></h1>
+  <div class="total">
+    <p id="total" class="total-amount" aria-live="polite"></p>
+    <p id="total-note" class="total-note"></p>
+  </div>
+</header>
+
+<div class="toolbar">
+  <div class="group">
+    <button type="button" class="btn icon" id="prev"><span aria-hidden="true">‹</span></button>
+    <button type="button" class="btn" id="today">Today</button>
+    <button type="button" class="btn icon" id="next"><span aria-hidden="true">›</span></button>
+  </div>
+  <div class="segments" role="group" aria-label="Show bills by">
+    <button type="button" data-view="month">Month</button>
+    <button type="button" data-view="week">Week</button>
+    <button type="button" data-view="day">Day</button>
+  </div>
+  <div class="filter">
+    <label for="filter">Biller</label>
+    <select id="filter"></select>
+  </div>
+  <button type="button" class="btn primary" id="add">Add bill</button>
+</div>
+
+<main class="layout">
+  <section id="calendar" aria-label="Calendar"></section>
+  <aside aria-labelledby="by-biller">
+    <h2 id="by-biller">Totals by biller</h2>
+    <ul id="breakdown" class="breakdown"></ul>
+    <p id="breakdown-empty" class="quiet"></p>
+  </aside>
+</main>
+
+<footer>
+  <label>Currency <select id="currency"></select></label>
+  <button type="button" class="link" id="manage">Manage billers</button>
+  <button type="button" class="link" id="export">Download backup</button>
+  <button type="button" class="link" id="import">Restore backup</button>
+  <input type="file" id="import-file" accept=".json,application/json" hidden>
+  <span class="quiet" id="saved-where">Bills are saved in this browser on this device.</span>
+  <div id="account" class="account" hidden>
+    <span class="quiet"><span id="sync-status" role="status"></span> <span id="account-email"></span></span>
+    <button type="button" class="link" id="sign-out">Sign out</button>
+  </div>
+</footer>
+</div>
+
+<dialog id="day-dialog" aria-labelledby="day-title">
+  <div class="dialog-head">
+    <div>
+      <h2 id="day-title"></h2>
+      <p id="day-total" class="quiet"></p>
+    </div>
+    <button type="button" class="btn icon" data-close aria-label="Close"><span aria-hidden="true">×</span></button>
+  </div>
+  <ul id="day-bills" class="day-bills"></ul>
+  <form id="bill-form" novalidate>
+    <h3 id="form-title"></h3>
+    <div class="field">
+      <label for="biller">Biller</label>
+      <select id="biller"></select>
+    </div>
+    <div class="field" id="new-biller-field">
+      <label for="new-biller">New biller name</label>
+      <input id="new-biller" maxlength="60" autocomplete="off" placeholder="Electric company">
+    </div>
+    <div class="pair">
+      <div class="field">
+        <label for="amount">Amount</label>
+        <input id="amount" inputmode="decimal" autocomplete="off" placeholder="0.00">
+      </div>
+      <div class="field">
+        <label for="date">Date</label>
+        <input id="date" type="date" min="1900-01-01" max="2999-12-31">
+      </div>
+    </div>
+    <p id="form-error" class="error" role="alert"></p>
+    <div class="actions">
+      <button type="submit" class="btn primary" id="submit"></button>
+      <button type="button" class="btn" id="cancel-edit">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="billers-dialog" aria-labelledby="billers-title">
+  <div class="dialog-head">
+    <h2 id="billers-title">Manage billers</h2>
+    <button type="button" class="btn icon" data-close aria-label="Close"><span aria-hidden="true">×</span></button>
+  </div>
+  <p class="quiet" id="billers-note"></p>
+  <ul id="biller-list" class="biller-list"></ul>
+  <p id="biller-error" class="error" role="alert"></p>
+</dialog>
+
+<div id="toast" popover="manual" role="status"><span id="toast-text"></span><button type="button" id="undo">Undo</button></div>
+<script src="config.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+<script src="account.js"></script>
+</body>
+</html>

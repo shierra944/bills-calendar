@@ -1,0 +1,8 @@
+.vercel/
+.impeccable/
+node_modules/
+.env*
+
+# Backups hold your real bills. Keep them out of GitHub.
+bill-calendar-*.json
+supabase/.temp/
