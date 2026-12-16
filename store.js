@@ -90,7 +90,9 @@ const send = {
   paid: (id, paid) => ask(cloud.from("bills").update({ paid }).eq("id", id)),
   note: ({ id, body }) => ask(cloud.from("notes").upsert({ id, body })),
   removeNote: id => ask(cloud.from("notes").delete().eq("id", id)),
-  removeBill: id => ask(cloud.from("bills").delete().eq("id", id)),
+  // All in one request, so either every bill is saved or none is.
+  bills: list => ask(cloud.from("bills").upsert(list.map(b => ({ id: b.id, due: b.date, biller_id: b.billerId, cents: b.cents, paid: b.paid })))),
+  removeBills: ids => ask(cloud.from("bills").delete().in("id", ids)),
   currency: currency => ask(cloud.from("settings").upsert({ currency })),
   everything: calendar => ask(cloud.rpc("replace_calendar", { calendar })),
 };

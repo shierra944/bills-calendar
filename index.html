@@ -135,12 +135,27 @@
         <input id="date" type="date" min="1900-01-01" max="2999-12-31">
       </div>
     </div>
+    <div class="field" id="until-field">
+      <label for="until">Repeat monthly until (optional)</label>
+      <input id="until" type="date" min="1900-01-01" max="2999-12-31" aria-describedby="until-hint">
+      <p id="until-hint" class="quiet" role="status"></p>
+    </div>
     <p id="form-error" class="error" role="alert"></p>
     <div class="actions">
       <button type="submit" class="btn primary" id="submit"></button>
       <button type="button" class="btn" id="cancel-edit">Cancel</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="series-dialog" aria-labelledby="series-title">
+  <h2 id="series-title">Delete a repeating bill</h2>
+  <p id="series-text"></p>
+  <div class="actions">
+    <button type="button" class="btn" id="delete-one">Delete this bill only</button>
+    <button type="button" class="btn" id="delete-later"></button>
+    <button type="button" class="btn" data-close>Cancel</button>
+  </div>
 </dialog>
 
 <dialog id="billers-dialog" aria-labelledby="billers-title">

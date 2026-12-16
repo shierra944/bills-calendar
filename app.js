@@ -149,13 +149,14 @@ function renderDay(bills) {
 
 function billRow(bill) {
   const name = billerName(bill.billerId);
+  const last = seriesOf(bill).reduce((latest, b) => b.date > latest ? b.date : latest, bill.date);
   const choice = (paid, label) => {
     const button = el("button", { type: "button", textContent: label, "aria-pressed": bill.paid === paid, onclick: () => setPaid(bill, paid) });
     button.dataset.paid = `${bill.id}:${paid}`;
     return button;
   };
   return el("li", { class: "bill" + (bill.paid ? " paid" : "") },
-    el("span", { class: "bill-name", textContent: name }),
+    el("span", { class: "bill-name" }, name, ...(last > bill.date ? [el("small", { textContent: `Monthly until ${rangeFmt.format(fromKey(last))}` })] : [])),
     el("span", { class: "bill-amount", textContent: money(bill.cents) }),
     el("div", { class: "bill-tools" },
     el("div", { class: "paid-choice", role: "group", "aria-label": `${name}, ${money(bill.cents)}` }, choice(false, "Unpaid"), choice(true, "Paid")),
@@ -213,12 +214,38 @@ function setForm(editId = null) {
   $("new-biller").value = "";
   $("amount").value = bill ? (bill.cents / 100).toFixed(2) : "";
   $("date").value = bill ? bill.date : dialogDate;
+  $("until").value = "";
+  $("until-field").hidden = !!bill;
   $("form-title").textContent = bill ? "Edit bill" : "Add a bill";
   $("submit").textContent = bill ? "Save changes" : "Add bill";
   $("cancel-edit").hidden = !bill;
   clearError();
   toggleNewBiller();
   fillAmounts();
+  showRepeat();
+}
+
+// Every date from the first to the last, on the same day each month. Shorter months use their last day.
+const MAX_REPEATS = 120;
+function monthlyDates(first, until) {
+  const start = fromKey(first), dates = [];
+  for (let i = 0; i <= MAX_REPEATS; i++) {
+    const lastDay = new Date(start.getFullYear(), start.getMonth() + i + 1, 0).getDate();
+    const key = toKey(new Date(start.getFullYear(), start.getMonth() + i, Math.min(start.getDate(), lastDay)));
+    if (key > until) break;
+    dates.push(key);
+  }
+  return dates;
+}
+function showRepeat() {
+  const first = $("date").value, until = $("until").value;
+  const dates = !editing && isDate(first) && isDate(until) ? monthlyDates(first, until) : [];
+  const day = isDate(first) ? fromKey(first).getDate() : 0;
+  const fits = dates.length > 0 && dates.length <= MAX_REPEATS;
+  $("until-hint").textContent = !fits ? ""
+    : dates.length === 1 ? "Adds 1 bill. Pick a later date to repeat it."
+    : `Adds ${count(dates.length)}, on day ${day} of each month${day > 28 ? " or the month's last day" : ""}. The last is ${rangeFmt.format(fromKey(dates.at(-1)))}.`;
+  if (!editing) $("submit").textContent = fits && dates.length > 1 ? `Add ${count(dates.length)}` : "Add bill";
 }
 
 // Offers the amounts already used for the chosen biller, most recent bill first.
@@ -244,7 +271,7 @@ function toggleAmount() {
 function toggleNewBiller() { $("new-biller-field").hidden = $("biller").value !== NEW; }
 function clearError() {
   $("form-error").textContent = "";
-  ["biller", "new-biller", "amount-choice", "amount", "date"].forEach(id => $(id).removeAttribute("aria-invalid"));
+  ["biller", "new-biller", "amount-choice", "amount", "date", "until"].forEach(id => $(id).removeAttribute("aria-invalid"));
 }
 function fail(id, message) {
   clearError();
@@ -269,21 +296,33 @@ async function submitBill(event) {
   const date = $("date").value;
   if (!isDate(date)) return fail("date", "Enter a full date.");
 
+  let dates = [date];
+  if (!editing && ($("until").value || $("until").validity.badInput)) {
+    const until = $("until").value;
+    if (!isDate(until)) return fail("until", "Enter a full end date, or clear it.");
+    if (until < date) return fail("until", "The end date is before the bill's date.");
+    dates = monthlyDates(date, until);
+    if (dates.length > MAX_REPEATS) return fail("until", "Choose an end date within 10 years.");
+  }
+
   const wasEditing = editing;
   clearError();
   $("submit").disabled = true;
   let problem = "";
   if (newName) ({ id: billerId, problem } = await ensureBiller(newName));
-  const bill = { id: wasEditing || uid(), date, billerId, cents };
-  if (!problem) problem = await save(() => send.bill(bill), d => ({
-    ...d, bills: d.bills.some(b => b.id === bill.id) ? d.bills.map(b => b.id === bill.id ? { ...b, ...bill } : b) : [...d.bills, { ...bill, paid: false }],
+  const bill = { id: wasEditing, date, billerId, cents };
+  const series = uid();
+  const added = wasEditing ? [] : dates.map((d, i) => ({ id: dates.length > 1 ? `${series}-${i + 1}` : series, date: d, billerId, cents, paid: false }));
+  if (!problem) problem = await save(() => wasEditing ? send.bill(bill) : send.bills(added), d => ({
+    ...d, bills: [...d.bills.map(b => b.id === wasEditing ? { ...b, ...bill } : b), ...added],
   }));
   $("submit").disabled = false;
   if (problem) { $("form-error").textContent = problem; pull(); return; }
 
   const hidden = state.filter && state.filter !== billerId ? " It's hidden from the calendar by your biller filter." : "";
   if ($("day-dialog").open) openDay(date); else render();
-  toast(`${wasEditing ? "Saved" : "Added"} ${billerName(billerId)}, ${money(cents)}.${hidden}`);
+  if (added.length > 1) toast(`Added ${count(added.length)} from ${billerName(billerId)}, ${money(cents)} each.${hidden}`, () => deleteBills(added));
+  else toast(`${wasEditing ? "Saved" : "Added"} ${billerName(billerId)}, ${money(cents)}.${hidden}`);
 }
 
 // Finds the saved biller with this name, or saves a new one.
@@ -309,18 +348,38 @@ async function setPaid(bill, paid) {
   toast(`Marked ${billerName(bill.billerId)}, ${money(bill.cents)} as ${paid ? "paid" : "unpaid"}.`);
 }
 
-async function deleteBill(bill) {
-  const name = billerName(bill.billerId);
-  const problem = await save(() => send.removeBill(bill.id), d => ({ ...d, bills: d.bills.filter(b => b.id !== bill.id) }));
+// Repeating bills share the part of their id before the "-".
+const seriesOf = bill => bill.id.includes("-") ? data.bills.filter(b => b.id.startsWith(bill.id.split("-")[0] + "-")) : [bill];
+
+function deleteBill(bill) {
+  const later = seriesOf(bill).filter(b => b.date >= bill.date);
+  if (later.length < 2) return deleteBills([bill]);
+  $("series-text").textContent = `${billerName(bill.billerId)}, ${money(bill.cents)} on ${rangeFmt.format(fromKey(bill.date))} has ${later.length - 1} later ${later.length === 2 ? "bill" : "bills"} in its series.`;
+  $("delete-later").textContent = `Delete this and later (${later.length})`;
+  const choose = bills => () => { $("series-dialog").close(); deleteBills(bills); };
+  $("delete-one").onclick = choose([bill]);
+  $("delete-later").onclick = choose(later);
+  $("series-dialog").showModal();
+}
+
+async function deleteBills(bills) {
+  const name = billerName(bills[0].billerId), ids = new Set(bills.map(b => b.id));
+  const problem = await save(() => send.removeBills([...ids]), d => ({ ...d, bills: d.bills.filter(b => !ids.has(b.id)) }));
   if (problem) return toast(problem);
   refresh();
   // Deleting removes the focused button, so put focus somewhere useful.
   ($("day-dialog").open ? $("biller") : $("calendar").querySelector(".day-view > .btn"))?.focus();
-  toast(`Deleted ${name}, ${money(bill.cents)}.`, async () => {
-    // The biller may have been removed since the bill was deleted.
-    let { id: billerId, problem } = billerName(bill.billerId) ? { id: bill.billerId, problem: "" } : await ensureBiller(name);
-    const restored = { ...bill, billerId };
-    if (!problem) problem = await save(() => send.bill(restored), d => ({ ...d, bills: [...d.bills, restored] }));
+  toast(`Deleted ${bills.length > 1 ? `${count(bills.length)} from ${name}` : `${name}, ${money(bills[0].cents)}`}.`, async () => {
+    // The biller may have been removed since the bills were deleted.
+    const restored = [];
+    let problem = "";
+    for (const b of bills) {
+      let billerId = b.billerId;
+      if (!billerName(billerId)) ({ id: billerId, problem } = await ensureBiller(name));
+      if (problem) return toast(problem);
+      restored.push({ ...b, billerId });
+    }
+    problem = await save(() => send.bills(restored), d => ({ ...d, bills: [...d.bills, ...restored] }));
     if (problem) return toast(problem);
     refresh();
   });
@@ -492,7 +551,9 @@ $("note-cancel").onclick = () => setNoteForm();
 $("bill-form").onsubmit = submitBill;
 $("amount-choice").onchange = () => { clearError(); toggleAmount(); if ($("amount-choice").value === NEW) $("amount").focus(); else $("amount").value = ""; };
 $("biller").onchange = () => { clearError(); toggleNewBiller(); fillAmounts(); if ($("biller").value === NEW) $("new-biller").focus(); };
+$("until").onchange = () => { clearError(); showRepeat(); };
 $("date").onchange = e => {
+  showRepeat();
   if (editing || !isDate(e.target.value)) return;
   dialogDate = e.target.value;
   state.anchor = fromKey(dialogDate);

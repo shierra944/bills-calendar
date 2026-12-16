@@ -99,6 +99,8 @@ button.cell:focus-visible { outline-offset: -3px; }
 .day-view > .btn { margin-top: 20px; }
 
 .day-bills li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.bill-name small { display: block; color: var(--muted); font-size: 13px; }
+.bill.paid .bill-name small { display: none; }
 .bill-tools { flex-basis: 100%; display: flex; align-items: center; gap: 12px; }
 .paid-choice { display: flex; margin-right: auto; }
 .paid-choice button { min-height: 38px; padding: 0 14px; border: 1px solid var(--line); background: var(--sheet); font-size: 14px; font-weight: 600; color: var(--muted); }
@@ -165,7 +167,9 @@ input::placeholder { color: #7a86a8; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .error { color: var(--red); font-size: 14px; font-weight: 600; }
 .error:not(:empty) { margin-bottom: 10px; }
-.actions { display: flex; gap: 8px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#series-text { margin: 12px 0 18px; }
+#until-hint:not(:empty) { margin-top: 6px; }
 .biller-list li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .biller-list input { flex: 1; min-width: 0; }
 .biller-list .quiet { flex: none; }
