@@ -13,6 +13,7 @@
   --line: #bac6de; --red: #c81e2b; --marker: #ffe14a;
   color-scheme: light;
 }
+html { scroll-padding-top: 130px; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body {
@@ -28,7 +29,10 @@ button, select { cursor: pointer; }
 .quiet { color: var(--muted); font-size: 14px; }
 
 /* Period and total share one size: the two things people open this to read. */
-.masthead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 4px 40px; }
+.masthead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 4px 40px;
+  /* Stays at the top while the calendar scrolls; the side margins cover the page's padding. */
+  position: sticky; top: 0; z-index: 2; margin: -28px -32px 0; padding: 20px 32px 10px; background: var(--page);
+}
 h1, .total-amount {
   font-size: clamp(38px, 5.6vw, 84px); line-height: 1; font-weight: 800; font-stretch: 66%; word-spacing: .08em;
 }
@@ -36,7 +40,7 @@ h1, .total-amount {
 .total-amount { overflow-wrap: anywhere; }
 .total-note { margin-top: 4px; color: var(--muted); }
 
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 20px 0 16px; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 10px 0 16px; }
 .group { display: flex; gap: 4px; }
 .btn, select, input:not([type=file]) {
   min-height: 42px; border: 1px solid var(--line); border-radius: 4px; background: var(--sheet); padding: 0 14px;
@@ -137,6 +141,7 @@ form h3 { font-size: 17px; margin: 18px 0 10px; }
 .field label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
 .field input, .field select { width: 100%; }
 .field [aria-invalid=true] { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); }
+#amount-choice:not([hidden]) + #amount { margin-top: 8px; }
 input::placeholder { color: #7a86a8; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .error { color: var(--red); font-size: 14px; font-weight: 600; }
@@ -156,8 +161,9 @@ input::placeholder { color: #7a86a8; }
 @media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) {
   body { padding: 18px 12px; }
-  .masthead { flex-direction: column; }
-  .total { text-align: left; margin-left: 0; }
+  .masthead { margin: -18px -12px 0; padding: 12px 12px 8px; gap: 2px 16px; }
+  .masthead h1, .total-amount { font-size: 30px; }
+  .total-note { margin-top: 0; font-size: 14px; }
   .toolbar { gap: 10px; }
   .segments { margin-left: auto; gap: 14px; }
   .filter { flex: 1 0 calc(100% - 130px); margin-left: 0; }

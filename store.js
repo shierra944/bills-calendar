@@ -5,8 +5,8 @@
    With config.js blank: only in this browser.
    Data shape: { billers: [{id, name}], bills: [{id, date: "YYYY-MM-DD", billerId, cents}], currency } */
 const KEY = "bill-calendar";
-const CURRENCIES = ["USD", "EUR", "GBP", "PHP", "INR", "AUD", "CAD", "NZD", "SGD", "MYR", "HKD", "ZAR", "AED", "BRL", "MXN"];
-const REGION_CURRENCY = { US: "USD", GB: "GBP", PH: "PHP", IN: "INR", AU: "AUD", CA: "CAD", NZ: "NZD", SG: "SGD", MY: "MYR", HK: "HKD", ZA: "ZAR", AE: "AED", BR: "BRL", MX: "MXN", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", IE: "EUR", NL: "EUR" };
+const CURRENCIES = ["PHP", "USD", "EUR", "GBP", "INR", "AUD", "CAD", "NZD", "SGD", "MYR", "HKD", "ZAR", "AED", "BRL", "MXN"];
+const DEFAULT_CURRENCY = "PHP";
 const MAX_CENTS = 99_999_999_999;
 
 const { supabaseUrl, supabaseKey } = window.BILL_CALENDAR_CONFIG || {};
@@ -20,8 +20,7 @@ let saves = 0;     // saves ever started, to spot replies that are older than a 
 let pulling = false;
 
 function emptyData() {
-  const region = (navigator.language || "").split("-").pop().toUpperCase();
-  return { billers: [], bills: [], currency: REGION_CURRENCY[region] || "USD" };
+  return { billers: [], bills: [], currency: DEFAULT_CURRENCY };
 }
 
 function isDate(k) {
@@ -48,7 +47,7 @@ function validate(raw) {
   return {
     billers: raw.billers.map(({ id, name }) => ({ id, name })),
     bills: raw.bills.map(({ id, date, billerId, cents }) => ({ id, date, billerId, cents })),
-    currency: CURRENCIES.includes(raw.currency) ? raw.currency : emptyData().currency,
+    currency: CURRENCIES.includes(raw.currency) ? raw.currency : DEFAULT_CURRENCY,
   };
 }
 

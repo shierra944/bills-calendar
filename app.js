@@ -190,12 +190,33 @@ function setForm(editId = null) {
   $("cancel-edit").hidden = !bill;
   clearError();
   toggleNewBiller();
+  fillAmounts();
+}
+
+// Offers the amounts already used for the chosen biller, most recent bill first.
+function fillAmounts() {
+  const past = [...new Set(data.bills.filter(b => b.billerId === $("biller").value)
+    .sort((a, b) => b.date.localeCompare(a.date)).map(b => b.cents))];
+  $("amount-choice").replaceChildren(
+    option("", "Choose an amount"),
+    ...past.map(cents => option(cents, money(cents))),
+    option(NEW, "Enter a different amount…"));
+  // An amount that's already typed in stays.
+  $("amount-choice").value = $("amount").value ? NEW : "";
+  $("amount-choice").hidden = !past.length;
+  toggleAmount();
+}
+function toggleAmount() {
+  const choosing = !$("amount-choice").hidden;
+  $("amount").hidden = choosing && $("amount-choice").value !== NEW;
+  $("amount-label").htmlFor = choosing ? "amount-choice" : "amount";
+  choosing ? $("amount").setAttribute("aria-label", "Different amount") : $("amount").removeAttribute("aria-label");
 }
 
 function toggleNewBiller() { $("new-biller-field").hidden = $("biller").value !== NEW; }
 function clearError() {
   $("form-error").textContent = "";
-  ["biller", "new-biller", "amount", "date"].forEach(id => $(id).removeAttribute("aria-invalid"));
+  ["biller", "new-biller", "amount-choice", "amount", "date"].forEach(id => $(id).removeAttribute("aria-invalid"));
 }
 function fail(id, message) {
   clearError();
@@ -214,7 +235,8 @@ async function submitBill(event) {
     newName = cleanName($("new-biller").value);
     if (!newName) return fail("new-biller", "Enter the biller's name.");
   }
-  const cents = parseAmount($("amount").value);
+  if ($("amount").hidden && !$("amount-choice").value) return fail("amount-choice", "Choose an amount, or enter a different one.");
+  const cents = $("amount").hidden ? Number($("amount-choice").value) : parseAmount($("amount").value);
   if (cents === null) return fail("amount", "Enter an amount above zero, like 1250 or 1,250.50.");
   const date = $("date").value;
   if (!isDate(date)) return fail("date", "Enter a full date.");
@@ -369,7 +391,8 @@ $("filter").onchange = e => { state.filter = e.target.value; render(); };
 $("add").onclick = () => openDay(toKey(state.anchor));
 
 $("bill-form").onsubmit = submitBill;
-$("biller").onchange = () => { clearError(); toggleNewBiller(); if ($("biller").value === NEW) $("new-biller").focus(); };
+$("amount-choice").onchange = () => { clearError(); toggleAmount(); if ($("amount-choice").value === NEW) $("amount").focus(); else $("amount").value = ""; };
+$("biller").onchange = () => { clearError(); toggleNewBiller(); fillAmounts(); if ($("biller").value === NEW) $("new-biller").focus(); };
 $("date").onchange = e => {
   if (editing || !isDate(e.target.value)) return;
   dialogDate = e.target.value;
