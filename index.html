@@ -119,6 +119,16 @@
     <div class="field">
       <label for="biller">Biller</label>
       <select id="biller"></select>
+      <button type="button" class="link" id="rename-open">Rename this biller</button>
+    </div>
+    <div class="field" id="rename-field" hidden>
+      <label for="rename">New name</label>
+      <input id="rename" maxlength="60" autocomplete="off" aria-describedby="rename-hint">
+      <p id="rename-hint" class="quiet"></p>
+      <div class="actions">
+        <button type="button" class="btn" id="rename-save">Save name</button>
+        <button type="button" class="btn" id="rename-cancel">Cancel</button>
+      </div>
     </div>
     <div class="field" id="new-biller-field">
       <label for="new-biller">New biller name</label>

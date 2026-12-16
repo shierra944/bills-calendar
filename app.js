@@ -205,12 +205,7 @@ function renderDialog() {
 function setForm(editId = null) {
   const bill = editId && data.bills.find(b => b.id === editId);
   editing = bill ? bill.id : null;
-  const billers = sortedBillers();
-  $("biller").replaceChildren(
-    ...(billers.length ? [option("", "Choose a biller")] : []),
-    ...billers.map(b => option(b.id, b.name)),
-    option(NEW, "Add a new biller…"));
-  $("biller").value = bill ? bill.billerId : billers.length ? "" : NEW;
+  fillBillers(bill ? bill.billerId : data.billers.length ? "" : NEW);
   $("new-biller").value = "";
   $("amount").value = bill ? (bill.cents / 100).toFixed(2) : "";
   $("date").value = bill ? bill.date : dialogDate;
@@ -268,10 +263,50 @@ function toggleAmount() {
   choosing ? $("amount").setAttribute("aria-label", "Different amount") : $("amount").removeAttribute("aria-label");
 }
 
-function toggleNewBiller() { $("new-biller-field").hidden = $("biller").value !== NEW; }
+function fillBillers(selected) {
+  $("biller").replaceChildren(
+    ...(data.billers.length ? [option("", "Choose a biller")] : []),
+    ...sortedBillers().map(b => option(b.id, b.name)),
+    option(NEW, "Add a new biller…"));
+  $("biller").value = selected;
+}
+function toggleNewBiller() {
+  $("new-biller-field").hidden = $("biller").value !== NEW;
+  closeRename();
+}
+
+function openRename() {
+  const id = $("biller").value, n = data.bills.filter(b => b.billerId === id).length;
+  clearError();
+  $("rename").value = billerName(id);
+  $("rename-hint").textContent = n ? `Changes the name in the dropdown and on ${n === 1 ? "its 1 saved bill" : `all ${count(n)} from this biller`}.` : "Changes the name in the dropdown.";
+  $("rename-field").hidden = false; $("rename-open").hidden = true;
+  $("rename").focus(); $("rename").select();
+}
+function closeRename() {
+  $("rename-field").hidden = true;
+  $("rename-open").hidden = !billerName($("biller").value);
+}
+// Returns true once the name is saved, or if it didn't change.
+async function saveRename() {
+  if ($("rename-save").disabled) return false;
+  const id = $("biller").value, before = billerName(id);
+  $("rename-save").disabled = true;
+  const problem = await changeName(id, $("rename").value);
+  $("rename-save").disabled = false;
+  if (problem) { fail("rename", problem); return false; }
+  clearError();
+  // Only the biller list is redrawn, so anything already typed in the form stays.
+  fillBillers(id);
+  closeRename();
+  refresh();
+  $("biller").focus();
+  if (billerName(id) !== before) toast(`Renamed ${before} to ${billerName(id)}.`);
+  return true;
+}
 function clearError() {
   $("form-error").textContent = "";
-  ["biller", "new-biller", "amount-choice", "amount", "date", "until"].forEach(id => $(id).removeAttribute("aria-invalid"));
+  ["biller", "rename", "new-biller", "amount-choice", "amount", "date", "until"].forEach(id => $(id).removeAttribute("aria-invalid"));
 }
 function fail(id, message) {
   clearError();
@@ -283,6 +318,7 @@ function fail(id, message) {
 async function submitBill(event) {
   event.preventDefault();
   if ($("submit").disabled) return;
+  if (!$("rename-field").hidden && !await saveRename()) return;
   let billerId = $("biller").value;
   let newName = "";
   if (!billerId) return fail("biller", "Choose a biller, or add a new one.");
@@ -466,17 +502,21 @@ function renderBillers() {
   }));
 }
 
-async function renameBiller(id, input) {
-  const name = cleanName(input.value);
+// Renames a saved biller everywhere. Returns "" when done, or the reason it wasn't.
+async function changeName(id, text) {
+  const name = cleanName(text);
+  if (!name) return "A biller needs a name.";
+  if (name === billerName(id)) return "";
+  const taken = `"${name}" is already saved. Use a different name.`;
   const clash = findBiller(name);
-  if (!name || (clash && clash.id !== id)) {
-    input.value = billerName(id);
-    $("biller-error").textContent = name ? `"${name}" is already saved. Use a different name.` : "A biller needs a name.";
-    return;
-  }
+  if (clash && clash.id !== id) return taken;
   const problem = await save(() => send.biller({ id, name }), d => ({ ...d, billers: d.billers.map(b => b.id === id ? { ...b, name } : b) }));
-  input.value = problem ? billerName(id) : name;
-  $("biller-error").textContent = problem === "DUPLICATE" ? `"${name}" is already saved. Use a different name.` : problem;
+  return problem === "DUPLICATE" ? taken : problem;
+}
+
+async function renameBiller(id, input) {
+  $("biller-error").textContent = await changeName(id, input.value);
+  input.value = billerName(id);
   render();
 }
 
@@ -550,6 +590,11 @@ $("note-cancel").onclick = () => setNoteForm();
 
 $("bill-form").onsubmit = submitBill;
 $("amount-choice").onchange = () => { clearError(); toggleAmount(); if ($("amount-choice").value === NEW) $("amount").focus(); else $("amount").value = ""; };
+$("rename-open").onclick = openRename;
+$("rename-save").onclick = saveRename;
+$("rename-cancel").onclick = () => { clearError(); closeRename(); $("biller").focus(); };
+// Enter saves the name instead of adding the bill.
+$("rename").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); saveRename(); } };
 $("biller").onchange = () => { clearError(); toggleNewBiller(); fillAmounts(); if ($("biller").value === NEW) $("new-biller").focus(); };
 $("until").onchange = () => { clearError(); showRepeat(); };
 $("date").onchange = e => {
