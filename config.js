@@ -3,6 +3,6 @@
 // Never put a secret key (sb_secret_...) or the database password here.
 // While these are blank, the app has no login and saves only in this browser.
 window.BILL_CALENDAR_CONFIG = {
-  supabaseUrl: "",
-  supabaseKey: "",
+  supabaseUrl: "https://zyuxfgeagvxbapmryldb.supabase.co",
+  supabaseKey: "sb_publishable_zSptRB-oujLQIf9vvMnZ2Q_V9QHFH6D",
 };
