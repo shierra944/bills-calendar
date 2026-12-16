@@ -41,7 +41,14 @@
 <header class="masthead">
   <h1 id="period" aria-live="polite"></h1>
   <div class="total">
-    <p id="total" class="total-amount" aria-live="polite"></p>
+    <div class="total-row">
+      <button type="button" id="toggle-totals" class="eye">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20 20 4"/>
+        </svg>
+      </button>
+      <p id="total" class="total-amount" aria-live="polite"></p>
+    </div>
     <p id="total-note" class="total-note"></p>
   </div>
 </header>
@@ -66,7 +73,18 @@
 
 <main class="layout">
   <section id="calendar" aria-label="Calendar"></section>
-  <aside aria-labelledby="by-biller">
+  <aside>
+    <section class="notes" aria-labelledby="notes-title">
+      <h2 id="notes-title">Notes</h2>
+      <form id="note-form">
+        <textarea id="note" rows="3" maxlength="2000" aria-label="Note" placeholder="Write a note"></textarea>
+        <div class="actions">
+          <button type="submit" class="btn" id="note-submit">Add note</button>
+          <button type="button" class="btn" id="note-cancel" hidden>Cancel</button>
+        </div>
+      </form>
+      <ul id="note-list" class="note-list"></ul>
+    </section>
     <h2 id="by-biller">Totals by biller</h2>
     <ul id="breakdown" class="breakdown"></ul>
     <p id="breakdown-empty" class="quiet"></p>

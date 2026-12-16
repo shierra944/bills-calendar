@@ -103,6 +103,7 @@ async function offerUpload() {
   const old = readBrowser(KEY);
   if (!old?.bills.length || data.bills.length || data.billers.length) return;
   if (!confirm(`This browser has ${count(old.bills.length)} from before you had a login. Copy them to your account?`)) return;
+  old.notes = [...data.notes, ...old.notes];
   const problem = await save(() => send.everything(old), () => old);
   if (problem) return toast(problem);
   try { localStorage.setItem(KEY + "-uploaded", JSON.stringify(old)); localStorage.removeItem(KEY); } catch { /* the copy just stays */ }
@@ -114,6 +115,7 @@ function signedOut() {
   if (userId) try { localStorage.removeItem(cacheKey()); } catch { /* blocked storage */ }
   userId = null;
   data = emptyData();
+  setNoteForm();
   if (authMode !== "signin" || $("auth").hidden) showAuth("signin");
 }
 

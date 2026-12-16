@@ -38,6 +38,10 @@ h1, .total-amount {
 }
 .total { text-align: right; min-width: 0; margin-left: auto; }
 .total-amount { overflow-wrap: anywhere; }
+.total-row { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.eye { display: grid; place-items: center; width: 44px; height: 44px; flex: none; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); }
+.eye:hover { color: var(--ink); }
+.eye[aria-pressed=false] .slash { display: none; }
 .total-note { margin-top: 4px; color: var(--muted); }
 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 10px 0 16px; }
@@ -83,6 +87,7 @@ button.cell:focus-visible { outline-offset: -3px; }
 .cell-short { display: none; }
 .line { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; line-height: 1.4; font-stretch: 80%; }
 .line span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.line.paid, .bill.paid .bill-name, .bill.paid .bill-amount { color: var(--muted); text-decoration: line-through; }
 .more { font-size: 13px; color: var(--muted); }
 .week .cell { min-height: 420px; }
 .week .line { flex-wrap: wrap; gap: 0 8px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 14px; }
@@ -93,7 +98,13 @@ button.cell:focus-visible { outline-offset: -3px; }
 .day-view { padding: 24px 28px 28px; min-height: 360px; }
 .day-view > .btn { margin-top: 20px; }
 
-.day-bills li { display: flex; align-items: center; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.day-bills li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.bill-tools { flex-basis: 100%; display: flex; align-items: center; gap: 12px; }
+.paid-choice { display: flex; margin-right: auto; }
+.paid-choice button { min-height: 38px; padding: 0 14px; border: 1px solid var(--line); background: var(--sheet); font-size: 14px; font-weight: 600; color: var(--muted); }
+.paid-choice button:first-child { border-radius: 4px 0 0 4px; border-right: 0; }
+.paid-choice button:last-child { border-radius: 0 4px 4px 0; }
+.paid-choice button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
 .bill-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .bill-amount { font-weight: 700; }
 .link {
@@ -105,6 +116,14 @@ button.cell:focus-visible { outline-offset: -3px; }
 .link:disabled { color: var(--muted); text-decoration: none; cursor: default; }
 
 aside h2 { font-size: 18px; font-weight: 750; margin-bottom: 8px; }
+.notes { margin-bottom: 28px; }
+textarea { font: inherit; color: inherit; display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--sheet); resize: vertical; }
+textarea::placeholder { color: #66729a; }
+.notes .actions { margin-top: 8px; }
+.note-list { max-height: 300px; overflow: auto; margin-top: 12px; }
+.note-list li { padding: 8px; border-bottom: 1px solid var(--line); }
+.note-list p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-list .link { margin-left: -4px; margin-right: 12px; }
 .breakdown button {
   width: 100%; display: flex; justify-content: space-between; gap: 12px; text-align: left;
   padding: 9px 8px; border: 0; border-bottom: 1px solid var(--line); background: none;
@@ -164,6 +183,8 @@ input::placeholder { color: #7a86a8; }
   .masthead { margin: -18px -12px 0; padding: 12px 12px 8px; gap: 2px 16px; }
   .masthead h1, .total-amount { font-size: 30px; }
   .total-note { margin-top: 0; font-size: 14px; }
+  .eye { width: 36px; height: 36px; margin: -3px 0; }
+  .total-row { gap: 4px; }
   .toolbar { gap: 10px; }
   .segments { margin-left: auto; gap: 14px; }
   .filter { flex: 1 0 calc(100% - 130px); margin-left: 0; }

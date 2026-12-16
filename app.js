@@ -29,6 +29,11 @@ let editing = null;
 const money = cents => new Intl.NumberFormat("en-US", { style: "currency", currency: data.currency, currencyDisplay: "narrowSymbol" }).format(cents / 100);
 const shortMoney = cents => new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(cents / 100);
 const sum = bills => bills.reduce((t, b) => t + b.cents, 0);
+const unpaid = bills => bills.filter(b => !b.paid);
+// Totals count only what's still unpaid. They can be hidden on this device.
+let totalsHidden = false;
+try { totalsHidden = localStorage.getItem(KEY + "-hide-totals") === "1"; } catch { /* blocked storage */ }
+const totalText = bills => totalsHidden ? "••••" : money(sum(unpaid(bills)));
 const count = n => `${n.toLocaleString("en-US")} ${n === 1 ? "bill" : "bills"}`;
 const billerName = id => data.billers.find(b => b.id === id)?.name ?? "";
 const sortedBillers = () => [...data.billers].sort((a, b) => a.name.localeCompare(b.name));
@@ -66,8 +71,15 @@ function render() {
   $("period").textContent = state.view === "month" ? monthFmt.format(start)
     : state.view === "week" ? rangeFmt.formatRange(start, end) : dayFmt.format(start);
   const periodLabel = state.view === "day" ? "on this day" : "this " + state.view;
-  $("total").textContent = money(sum(shown));
-  $("total-note").textContent = `${count(shown.length)} ${state.filter ? "from " + billerName(state.filter) : periodLabel}`;
+  $("total").textContent = totalText(shown);
+  $("toggle-totals").setAttribute("aria-pressed", totalsHidden);
+  $("toggle-totals").setAttribute("aria-label", "Hide totals");
+  $("toggle-totals").title = totalsHidden ? "Show totals" : "Hide totals";
+  const where = state.filter ? "from " + billerName(state.filter) : periodLabel;
+  const left = unpaid(shown).length;
+  $("total-note").textContent = left === shown.length ? `${count(left)} ${where}`
+    : left ? `${left.toLocaleString("en-US")} of ${count(shown.length)} left to pay ${where}`
+    : `${shown.length > 1 ? "All " : ""}${count(shown.length)} paid ${where}`;
   $("prev").setAttribute("aria-label", `Previous ${state.view}`);
   $("next").setAttribute("aria-label", `Next ${state.view}`);
   document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === state.view));
@@ -79,6 +91,7 @@ function render() {
 
   $("calendar").replaceChildren(state.view === "day" ? renderDay(shown) : renderGrid(start, end, shown));
   renderBreakdown(inPeriod);
+  renderNotes();
 }
 
 function renderGrid(start, end, shown) {
@@ -99,22 +112,30 @@ function renderGrid(start, end, shown) {
       continue;
     }
     const bills = byDate.get(key) || [];
-    const total = money(sum(bills));
-    if (bills.length) head.append(el("span", { class: "cell-total", title: total },
-      el("span", { class: "cell-full", textContent: total }),
-      el("span", { class: "cell-short", textContent: shortMoney(sum(bills)) })));
+    const allPaid = !unpaid(bills).length;
+    if (bills.length) head.append(el("span", { class: "cell-total" },
+      el("span", { class: "cell-full", textContent: allPaid ? "Paid" : totalsHidden ? "" : totalText(bills) }),
+      // Phones don't list the bills, so with totals hidden show how many there are.
+      el("span", { class: "cell-short", textContent: allPaid ? "Paid" : totalsHidden ? count(bills.length) : shortMoney(sum(unpaid(bills))) })));
     const limit = week || bills.length <= 3 ? bills.length : 2;
     const cell = el("button", {
       type: "button", class: "cell" + (key === todayKey ? " is-today" : ""),
-      "aria-label": `${longFmt.format(d)}, ${bills.length ? `${count(bills.length)}, ${total}` : "no bills"}`,
+      "aria-label": `${longFmt.format(d)}, ${bills.length ? daySummary(bills) : "no bills"}`,
       onclick: () => openDay(key),
-    }, head, ...bills.slice(0, limit).map(b => el("span", { class: "line" },
+    }, head, ...bills.slice(0, limit).map(b => el("span", { class: "line" + (b.paid ? " paid" : "") },
       el("span", { textContent: billerName(b.billerId) }), el("span", { textContent: money(b.cents) }))));
     cell.dataset.date = key;
     if (bills.length > limit) cell.append(el("span", { class: "more", textContent: `${bills.length - limit} more` }));
     grid.append(cell);
   }
   return grid;
+}
+
+function daySummary(bills) {
+  const left = unpaid(bills).length;
+  if (!left) return `${count(bills.length)}, ${bills.length > 1 ? "all " : ""}paid`;
+  if (totalsHidden) return left < bills.length ? `${count(bills.length)}, ${left} left to pay` : count(bills.length);
+  return `${count(bills.length)}, ${totalText(bills)} ${left < bills.length ? "left to pay" : "total"}`;
 }
 
 function renderDay(bills) {
@@ -128,26 +149,33 @@ function renderDay(bills) {
 
 function billRow(bill) {
   const name = billerName(bill.billerId);
-  return el("li", {},
+  const choice = (paid, label) => {
+    const button = el("button", { type: "button", textContent: label, "aria-pressed": bill.paid === paid, onclick: () => setPaid(bill, paid) });
+    button.dataset.paid = `${bill.id}:${paid}`;
+    return button;
+  };
+  return el("li", { class: "bill" + (bill.paid ? " paid" : "") },
     el("span", { class: "bill-name", textContent: name }),
     el("span", { class: "bill-amount", textContent: money(bill.cents) }),
+    el("div", { class: "bill-tools" },
+    el("div", { class: "paid-choice", role: "group", "aria-label": `${name}, ${money(bill.cents)}` }, choice(false, "Unpaid"), choice(true, "Paid")),
     el("button", { type: "button", class: "link", textContent: "Edit", "aria-label": `Edit ${name}, ${money(bill.cents)}`, onclick: () => openDay(bill.date, bill.id) }),
-    el("button", { type: "button", class: "link danger", textContent: "Delete", "aria-label": `Delete ${name}, ${money(bill.cents)}`, onclick: () => deleteBill(bill) }));
+    el("button", { type: "button", class: "link danger", textContent: "Delete", "aria-label": `Delete ${name}, ${money(bill.cents)}`, onclick: () => deleteBill(bill) })));
 }
 
 function renderBreakdown(bills) {
   const totals = new Map();
   for (const b of bills) {
-    const t = totals.get(b.billerId) || { cents: 0, n: 0 };
-    t.cents += b.cents; t.n++;
+    const t = totals.get(b.billerId) || { cents: 0, bills: [] };
+    t.cents += b.paid ? 0 : b.cents; t.bills.push(b);
     totals.set(b.billerId, t);
   }
   $("breakdown").replaceChildren(...[...totals].sort((a, b) => b[1].cents - a[1].cents).map(([id, t]) =>
     el("li", {}, el("button", {
       type: "button", "aria-pressed": state.filter === id,
       onclick: () => { state.filter = state.filter === id ? "" : id; render(); },
-    }, el("span", { class: "name" }, billerName(id), el("small", { textContent: count(t.n) })),
-      el("span", { class: "sum", textContent: money(t.cents) })))));
+    }, el("span", { class: "name" }, billerName(id), el("small", { textContent: count(t.bills.length) + (unpaid(t.bills).length < t.bills.length ? `, ${t.bills.length - unpaid(t.bills).length} paid` : "") })),
+      el("span", { class: "sum", textContent: totalText(t.bills) })))));
   $("breakdown-empty").textContent = totals.size ? "" : `No bills ${state.view === "day" ? "on this day" : "this " + state.view}. Choose "Add bill" to enter one.`;
 }
 
@@ -169,7 +197,7 @@ function openDay(key, editId = null) {
 function renderDialog() {
   const bills = data.bills.filter(b => b.date === dialogDate);
   $("day-title").textContent = longFmt.format(fromKey(dialogDate));
-  $("day-total").textContent = bills.length ? `${count(bills.length)}, ${money(sum(bills))} total` : "No bills yet";
+  $("day-total").textContent = bills.length ? daySummary(bills) : "No bills yet";
   $("day-bills").replaceChildren(...bills.map(billRow));
 }
 
@@ -248,7 +276,7 @@ async function submitBill(event) {
   if (newName) ({ id: billerId, problem } = await ensureBiller(newName));
   const bill = { id: wasEditing || uid(), date, billerId, cents };
   if (!problem) problem = await save(() => send.bill(bill), d => ({
-    ...d, bills: d.bills.some(b => b.id === bill.id) ? d.bills.map(b => b.id === bill.id ? bill : b) : [...d.bills, bill],
+    ...d, bills: d.bills.some(b => b.id === bill.id) ? d.bills.map(b => b.id === bill.id ? { ...b, ...bill } : b) : [...d.bills, { ...bill, paid: false }],
   }));
   $("submit").disabled = false;
   if (problem) { $("form-error").textContent = problem; pull(); return; }
@@ -269,6 +297,16 @@ async function ensureBiller(name) {
   await pull();
   const theirs = findBiller(name);
   return theirs ? { id: theirs.id, problem: "" } : { id: "", problem: "Not saved. Try again." };
+}
+
+async function setPaid(bill, paid) {
+  if (bill.paid === paid) return;
+  const problem = await save(() => send.paid(bill.id, paid), d => ({ ...d, bills: d.bills.map(b => b.id === bill.id ? { ...b, paid } : b) }));
+  if (problem) return toast(problem);
+  refresh();
+  // The row was redrawn, so put focus back on the same button.
+  [...document.querySelectorAll("[data-paid]")].filter(b => b.dataset.paid === `${bill.id}:${paid}`).pop()?.focus();
+  toast(`Marked ${billerName(bill.billerId)}, ${money(bill.cents)} as ${paid ? "paid" : "unpaid"}.`);
 }
 
 async function deleteBill(bill) {
@@ -296,6 +334,54 @@ function refresh() {
   if (!$("day-dialog").open) return;
   renderDialog();
   if (editing && !data.bills.some(b => b.id === editing)) setForm();
+}
+
+/* ---------- Notes ---------- */
+let editingNote = null;
+
+function renderNotes() {
+  $("note-list").hidden = !data.notes.length;
+  $("note-list").replaceChildren(...[...data.notes].reverse().map(note => el("li", {},
+    el("p", { textContent: note.body }),
+    el("button", { type: "button", class: "link", textContent: "Edit", "aria-label": `Edit note: ${note.body.slice(0, 40)}`, onclick: () => setNoteForm(note) }),
+    el("button", { type: "button", class: "link danger", textContent: "Delete", "aria-label": `Delete note: ${note.body.slice(0, 40)}`, onclick: () => deleteNote(note) }))));
+}
+
+function setNoteForm(note = null) {
+  editingNote = note?.id ?? null;
+  $("note").value = note?.body ?? "";
+  $("note-submit").textContent = note ? "Save note" : "Add note";
+  $("note-cancel").hidden = !note;
+  if (note) $("note").focus();
+}
+
+async function submitNote(event) {
+  event.preventDefault();
+  const body = $("note").value.trim();
+  if (!body) return $("note").focus();
+  if ($("note-submit").disabled) return;
+  const note = { id: editingNote || uid(), body };
+  $("note-submit").disabled = true;
+  const problem = await save(() => send.note(note), d => ({
+    ...d, notes: d.notes.some(n => n.id === note.id) ? d.notes.map(n => n.id === note.id ? note : n) : [...d.notes, note],
+  }));
+  $("note-submit").disabled = false;
+  if (problem) return toast(problem);
+  setNoteForm();
+  renderNotes();
+}
+
+async function deleteNote(note) {
+  const problem = await save(() => send.removeNote(note.id), d => ({ ...d, notes: d.notes.filter(n => n.id !== note.id) }));
+  if (problem) return toast(problem);
+  if (editingNote === note.id) setNoteForm();
+  renderNotes();
+  $("note").focus();
+  toast("Deleted the note.", async () => {
+    const failed = await save(() => send.note(note), d => ({ ...d, notes: [...d.notes, note] }));
+    if (failed) return toast(failed);
+    renderNotes();
+  });
 }
 
 /* ---------- Manage billers ---------- */
@@ -346,7 +432,12 @@ async function importBackup(event) {
   const file = event.target.files[0];
   if (!file) return;
   let next = null;
-  try { next = validate(JSON.parse(await file.text())); } catch { /* handled below */ }
+  try {
+    const raw = JSON.parse(await file.text());
+    next = validate(raw);
+    // Backups from before notes existed leave the notes alone.
+    if (next && !raw.notes) next.notes = data.notes;
+  } catch { /* handled below */ }
   $("import-file").value = "";
   if (!next) return toast("That file isn't a bill calendar backup. Nothing was changed.");
   if (data.bills.length && !confirm(`Replace your ${count(data.bills.length)} with the ${count(next.bills.length)} in this backup?`)) return;
@@ -389,6 +480,14 @@ $("today").onclick = () => { state.anchor = fromKey(toKey(new Date())); render()
 document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { state.view = b.dataset.view; render(); });
 $("filter").onchange = e => { state.filter = e.target.value; render(); };
 $("add").onclick = () => openDay(toKey(state.anchor));
+
+$("toggle-totals").onclick = () => {
+  totalsHidden = !totalsHidden;
+  try { localStorage.setItem(KEY + "-hide-totals", totalsHidden ? "1" : "0"); } catch { /* lasts until the page closes */ }
+  render();
+};
+$("note-form").onsubmit = submitNote;
+$("note-cancel").onclick = () => setNoteForm();
 
 $("bill-form").onsubmit = submitBill;
 $("amount-choice").onchange = () => { clearError(); toggleAmount(); if ($("amount-choice").value === NEW) $("amount").focus(); else $("amount").value = ""; };

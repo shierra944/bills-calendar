@@ -3,7 +3,7 @@
 /* Where bills are kept.
    With config.js filled in: in the account's online database, with a copy in this browser for quick opening.
    With config.js blank: only in this browser.
-   Data shape: { billers: [{id, name}], bills: [{id, date: "YYYY-MM-DD", billerId, cents}], currency } */
+   Data shape: { billers: [{id, name}], bills: [{id, date: "YYYY-MM-DD", billerId, cents, paid}], notes: [{id, body}], currency } */
 const KEY = "bill-calendar";
 const CURRENCIES = ["PHP", "USD", "EUR", "GBP", "INR", "AUD", "CAD", "NZD", "SGD", "MYR", "HKD", "ZAR", "AED", "BRL", "MXN"];
 const DEFAULT_CURRENCY = "PHP";
@@ -20,7 +20,7 @@ let saves = 0;     // saves ever started, to spot replies that are older than a 
 let pulling = false;
 
 function emptyData() {
-  return { billers: [], bills: [], currency: DEFAULT_CURRENCY };
+  return { billers: [], bills: [], notes: [], currency: DEFAULT_CURRENCY };
 }
 
 function isDate(k) {
@@ -44,9 +44,18 @@ function validate(raw) {
       || !Number.isSafeInteger(b.cents) || b.cents <= 0 || b.cents > MAX_CENTS) return null;
     billIds.add(b.id);
   }
+  // Data saved before notes existed has none.
+  const notes = raw.notes ?? [], noteIds = new Set();
+  if (!Array.isArray(notes)) return null;
+  for (const n of notes) {
+    if (!n || typeof n.id !== "string" || !n.id || n.id.length > 64 || noteIds.has(n.id)
+      || typeof n.body !== "string" || !n.body.trim() || n.body.length > 2000) return null;
+    noteIds.add(n.id);
+  }
   return {
     billers: raw.billers.map(({ id, name }) => ({ id, name })),
-    bills: raw.bills.map(({ id, date, billerId, cents }) => ({ id, date, billerId, cents })),
+    bills: raw.bills.map(({ id, date, billerId, cents, paid }) => ({ id, date, billerId, cents, paid: paid === true })),
+    notes: notes.map(({ id, body }) => ({ id, body })),
     currency: CURRENCIES.includes(raw.currency) ? raw.currency : DEFAULT_CURRENCY,
   };
 }
@@ -76,7 +85,11 @@ async function ask(query) {
 const send = {
   biller: ({ id, name }) => ask(cloud.from("billers").upsert({ id, name })),
   removeBiller: id => ask(cloud.from("billers").delete().eq("id", id)),
-  bill: b => ask(cloud.from("bills").upsert({ id: b.id, due: b.date, biller_id: b.billerId, cents: b.cents })),
+  // Leaving out `paid` keeps whatever the database has.
+  bill: b => ask(cloud.from("bills").upsert({ id: b.id, due: b.date, biller_id: b.billerId, cents: b.cents, paid: b.paid })),
+  paid: (id, paid) => ask(cloud.from("bills").update({ paid }).eq("id", id)),
+  note: ({ id, body }) => ask(cloud.from("notes").upsert({ id, body })),
+  removeNote: id => ask(cloud.from("notes").delete().eq("id", id)),
   removeBill: id => ask(cloud.from("bills").delete().eq("id", id)),
   currency: currency => ask(cloud.from("settings").upsert({ currency })),
   everything: calendar => ask(cloud.rpc("replace_calendar", { calendar })),
