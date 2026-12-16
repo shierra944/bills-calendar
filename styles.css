@@ -39,9 +39,8 @@ h1, .total-amount {
 .total { text-align: right; min-width: 0; margin-left: auto; }
 .total-amount { overflow-wrap: anywhere; }
 .total-row { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
-.eye { display: grid; place-items: center; width: 44px; height: 44px; flex: none; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); }
-.eye:hover { color: var(--ink); }
-.eye[aria-pressed=false] .slash { display: none; }
+.btn.eye { display: flex; align-items: center; gap: 6px; flex: none; padding: 0 12px; font-size: 15px; }
+.eye:not(.is-hiding) .slash { display: none; }
 .total-note { margin-top: 4px; color: var(--muted); }
 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 10px 0 16px; }
@@ -95,6 +94,14 @@ button.cell:focus-visible { outline-offset: -3px; }
 .week .line span:last-child { margin-left: auto; font-weight: 600; }
 .week .cell-head { flex-direction: column; min-height: 62px; }
 .week .num { font-size: 42px; }
+.all-view { padding: 12px 20px 20px; overflow-x: auto; }
+.all-view table { width: 100%; border-collapse: collapse; }
+.all-view th, .all-view td { padding: 10px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.all-view th:first-child { text-align: left; }
+.all-view thead th { font-size: 14px; font-weight: 650; }
+.all-view tbody th { font-weight: 450; }
+.all-view tbody .link { font-size: inherit; }
+.all-view tfoot th, .all-view tfoot td { font-size: 20px; font-weight: 800; font-stretch: 80%; border-top: 3px solid var(--ink); border-bottom: 0; }
 .day-view { padding: 24px 28px 28px; min-height: 360px; }
 .day-view > .btn { margin-top: 20px; }
 
@@ -189,10 +196,13 @@ input::placeholder { color: #7a86a8; }
   .masthead { margin: -18px -12px 0; padding: 12px 12px 8px; gap: 2px 16px; }
   .masthead h1, .total-amount { font-size: 30px; }
   .total-note { margin-top: 0; font-size: 14px; }
-  .eye { width: 36px; height: 36px; margin: -3px 0; }
-  .total-row { gap: 4px; }
+  .btn.eye { min-height: 34px; padding: 0 8px; gap: 4px; font-size: 14px; margin: -2px 0; }
+  .total-row { gap: 8px; }
   .toolbar { gap: 10px; }
-  .segments { margin-left: auto; gap: 14px; }
+  .segments { margin-left: auto; gap: 9px; }
+  .all-view { padding: 8px 6px 12px; font-size: 14px; font-stretch: 82%; }
+  .all-view th, .all-view td { padding: 8px 4px; }
+  .all-view tfoot th, .all-view tfoot td { font-size: 15px; }
   .filter { flex: 1 0 calc(100% - 130px); margin-left: 0; }
   .filter select { flex: 1; width: 0; }
   #add { order: 1; }

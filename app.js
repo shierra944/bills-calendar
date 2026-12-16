@@ -63,23 +63,25 @@ const option = (value, label) => el("option", { value, textContent: label });
 /* ---------- Main screen ---------- */
 function render() {
   const [start, end] = period();
-  const from = toKey(start), to = toKey(end);
+  const all = state.view === "all";
+  const from = all ? "" : toKey(start), to = all ? "9999" : toKey(end);
   if (state.filter && !billerName(state.filter)) state.filter = "";
   const inPeriod = data.bills.filter(b => b.date >= from && b.date <= to);
   const shown = state.filter ? inPeriod.filter(b => b.billerId === state.filter) : inPeriod;
 
-  $("period").textContent = state.view === "month" ? monthFmt.format(start)
+  $("period").textContent = all ? "All bills" : state.view === "month" ? monthFmt.format(start)
     : state.view === "week" ? rangeFmt.formatRange(start, end) : dayFmt.format(start);
-  const periodLabel = state.view === "day" ? "on this day" : "this " + state.view;
+  const periodLabel = all ? "in all" : state.view === "day" ? "on this day" : "this " + state.view;
   $("total").textContent = totalText(shown);
-  $("toggle-totals").setAttribute("aria-pressed", totalsHidden);
-  $("toggle-totals").setAttribute("aria-label", "Hide totals");
-  $("toggle-totals").title = totalsHidden ? "Show totals" : "Hide totals";
+  $("toggle-totals").classList.toggle("is-hiding", totalsHidden);
+  $("toggle-totals").setAttribute("aria-label", totalsHidden ? "Show totals" : "Hide totals");
+  $("toggle-text").textContent = totalsHidden ? "Show" : "Hide";
   const where = state.filter ? "from " + billerName(state.filter) : periodLabel;
   const left = unpaid(shown).length;
   $("total-note").textContent = left === shown.length ? `${count(left)} ${where}`
     : left ? `${left.toLocaleString("en-US")} of ${count(shown.length)} left to pay ${where}`
     : `${shown.length > 1 ? "All " : ""}${count(shown.length)} paid ${where}`;
+  $("prev").disabled = $("next").disabled = all;
   $("prev").setAttribute("aria-label", `Previous ${state.view}`);
   $("next").setAttribute("aria-label", `Next ${state.view}`);
   document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === state.view));
@@ -89,7 +91,7 @@ function render() {
   $("filter").classList.toggle("active", !!state.filter);
   $("currency").value = data.currency;
 
-  $("calendar").replaceChildren(state.view === "day" ? renderDay(shown) : renderGrid(start, end, shown));
+  $("calendar").replaceChildren(all ? renderAll(shown) : state.view === "day" ? renderDay(shown) : renderGrid(start, end, shown));
   renderBreakdown(inPeriod);
   renderNotes();
 }
@@ -129,6 +131,36 @@ function renderGrid(start, end, shown) {
     grid.append(cell);
   }
   return grid;
+}
+
+// Every month that has bills, with what's left to pay, what's paid, and both together.
+const monthShortFmt = fmt({ month: "short", year: "numeric" });
+function renderAll(bills) {
+  const box = el("div", { class: "all-view" });
+  if (!bills.length) {
+    box.append(el("p", { class: "quiet", textContent: state.filter ? `No bills from ${billerName(state.filter)}.` : "No bills yet." }));
+    return box;
+  }
+  const months = new Map();
+  for (const b of bills) {
+    const key = b.date.slice(0, 7);
+    if (!months.has(key)) months.set(key, []);
+    months.get(key).push(b);
+  }
+  const cells = list => [unpaid(list), list.filter(b => b.paid), list]
+    .map(part => el("td", { textContent: totalsHidden ? "••••" : money(sum(part)) }));
+  const heading = (text, scope) => el("th", { scope, textContent: text });
+  box.append(el("table", {},
+    el("thead", {}, el("tr", {}, ...["Month", "Left to pay", "Paid", "Total"].map(t => heading(t, "col")))),
+    el("tbody", {}, ...[...months].sort(([a], [b]) => a.localeCompare(b)).map(([key, list]) => {
+      const first = fromKey(key + "-01");
+      return el("tr", {}, el("th", { scope: "row" }, el("button", {
+        type: "button", class: "link", textContent: monthShortFmt.format(first), "aria-label": `Open ${monthFmt.format(first)}`,
+        onclick: () => { state.view = "month"; state.anchor = first; render(); scrollTo(0, 0); },
+      })), ...cells(list));
+    })),
+    el("tfoot", {}, el("tr", {}, heading("All", "row"), ...cells(bills)))));
+  return box;
 }
 
 function daySummary(bills) {
@@ -177,7 +209,7 @@ function renderBreakdown(bills) {
       onclick: () => { state.filter = state.filter === id ? "" : id; render(); },
     }, el("span", { class: "name" }, billerName(id), el("small", { textContent: count(t.bills.length) + (unpaid(t.bills).length < t.bills.length ? `, ${t.bills.length - unpaid(t.bills).length} paid` : "") })),
       el("span", { class: "sum", textContent: totalText(t.bills) })))));
-  $("breakdown-empty").textContent = totals.size ? "" : `No bills ${state.view === "day" ? "on this day" : "this " + state.view}. Choose "Add bill" to enter one.`;
+  $("breakdown-empty").textContent = totals.size ? "" : `No bills ${state.view === "all" ? "yet" : state.view === "day" ? "on this day" : "this " + state.view}. Choose "Add bill" to enter one.`;
 }
 
 /* ---------- Day dialog: list, add, edit ---------- */
@@ -575,7 +607,7 @@ function move(step) {
 }
 $("prev").onclick = () => move(-1);
 $("next").onclick = () => move(1);
-$("today").onclick = () => { state.anchor = fromKey(toKey(new Date())); render(); };
+$("today").onclick = () => { if (state.view === "all") state.view = "month"; state.anchor = fromKey(toKey(new Date())); render(); };
 document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { state.view = b.dataset.view; render(); });
 $("filter").onchange = e => { state.filter = e.target.value; render(); };
 $("add").onclick = () => openDay(toKey(state.anchor));
