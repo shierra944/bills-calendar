@@ -3,10 +3,11 @@
 /* Where bills are kept.
    With config.js filled in: in the account's online database, with a copy in this browser for quick opening.
    With config.js blank: only in this browser.
-   Data shape: { billers: [{id, name}], bills: [{id, date: "YYYY-MM-DD", billerId, cents, paid}], notes: [{id, body}], currency } */
+   Data shape: { billers: [{id, name, kind: "ola" | "legit" | null}], bills: [{id, date: "YYYY-MM-DD", billerId, cents, paid}], notes: [{id, body}], currency } */
 const KEY = "bill-calendar";
 const CURRENCIES = ["PHP", "USD", "EUR", "GBP", "INR", "AUD", "CAD", "NZD", "SGD", "MYR", "HKD", "ZAR", "AED", "BRL", "MXN"];
 const DEFAULT_CURRENCY = "PHP";
+const KINDS = { ola: "OLA", legit: "Legit" };
 const MAX_CENTS = 99_999_999_999;
 
 const { supabaseUrl, supabaseKey } = window.BILL_CALENDAR_CONFIG || {};
@@ -53,7 +54,7 @@ function validate(raw) {
     noteIds.add(n.id);
   }
   return {
-    billers: raw.billers.map(({ id, name }) => ({ id, name })),
+    billers: raw.billers.map(({ id, name, kind }) => ({ id, name, kind: Object.hasOwn(KINDS, kind) ? kind : null })),
     bills: raw.bills.map(({ id, date, billerId, cents, paid }) => ({ id, date, billerId, cents, paid: paid === true })),
     notes: notes.map(({ id, body }) => ({ id, body })),
     currency: CURRENCIES.includes(raw.currency) ? raw.currency : DEFAULT_CURRENCY,
@@ -83,7 +84,9 @@ async function ask(query) {
   return result;
 }
 const send = {
-  biller: ({ id, name }) => ask(cloud.from("billers").upsert({ id, name })),
+  // Leaving out `kind` keeps whatever the database has.
+  biller: ({ id, name, kind }) => ask(cloud.from("billers").upsert({ id, name, kind: kind || undefined })),
+  kind: (id, kind) => ask(cloud.from("billers").update({ kind }).eq("id", id)),
   removeBiller: id => ask(cloud.from("billers").delete().eq("id", id)),
   // Leaving out `paid` keeps whatever the database has.
   bill: b => ask(cloud.from("bills").upsert({ id: b.id, due: b.date, biller_id: b.billerId, cents: b.cents, paid: b.paid })),

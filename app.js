@@ -19,6 +19,7 @@ function period() {
   const d = state.anchor;
   if (state.view === "day") return [d, d];
   if (state.view === "week") { const s = addDays(d, -d.getDay()); return [s, addDays(s, 6)]; }
+  if (state.view === "year") return [new Date(d.getFullYear(), 0, 1), new Date(d.getFullYear(), 11, 31)];
   return [new Date(d.getFullYear(), d.getMonth(), 1), new Date(d.getFullYear(), d.getMonth() + 1, 0)];
 }
 
@@ -60,23 +61,35 @@ function el(tag, props = {}, ...children) {
 }
 const option = (value, label) => el("option", { value, textContent: label });
 
+/* The filter is empty, a biller's id, or "kind:" followed by ola, legit or none. */
+const kindOf = billerId => data.billers.find(b => b.id === billerId)?.kind ?? null;
+const inFilter = (billerId, filter = state.filter) => !filter || (filter.startsWith("kind:") ? (kindOf(billerId) ?? "none") === filter.slice(5) : billerId === filter);
+const filterName = () => state.filter.startsWith("kind:") ? { ola: "OLA billers", legit: "Legit billers", none: "unclassified billers" }[state.filter.slice(5)] : billerName(state.filter);
+const kindOptions = () => [option("", "Not classified"), ...Object.entries(KINDS).map(([k, label]) => option(k, label))];
+
+async function changeKind(id, kind) {
+  if (kindOf(id) === kind) return "";
+  return save(() => send.kind(id, kind), d => ({ ...d, billers: d.billers.map(b => b.id === id ? { ...b, kind } : b) }));
+}
+const kindSaved = id => `${billerName(id)} is now ${KINDS[kindOf(id)] ?? "not classified"}.`;
+
 /* ---------- Main screen ---------- */
 function render() {
   const [start, end] = period();
   const all = state.view === "all";
   const from = all ? "" : toKey(start), to = all ? "9999" : toKey(end);
-  if (state.filter && !billerName(state.filter)) state.filter = "";
+  if (state.filter && !filterName()) state.filter = "";
   const inPeriod = data.bills.filter(b => b.date >= from && b.date <= to);
-  const shown = state.filter ? inPeriod.filter(b => b.billerId === state.filter) : inPeriod;
+  const shown = inPeriod.filter(b => inFilter(b.billerId));
 
-  $("period").textContent = all ? "All bills" : state.view === "month" ? monthFmt.format(start)
+  $("period").textContent = all ? "All bills" : state.view === "year" ? String(start.getFullYear()) : state.view === "month" ? monthFmt.format(start)
     : state.view === "week" ? rangeFmt.formatRange(start, end) : dayFmt.format(start);
   const periodLabel = all ? "in all" : state.view === "day" ? "on this day" : "this " + state.view;
   $("total").textContent = totalText(shown);
   $("toggle-totals").classList.toggle("is-hiding", totalsHidden);
   $("toggle-totals").setAttribute("aria-label", totalsHidden ? "Show totals" : "Hide totals");
   $("toggle-text").textContent = totalsHidden ? "Show" : "Hide";
-  const where = state.filter ? "from " + billerName(state.filter) : periodLabel;
+  const where = state.filter ? "from " + filterName() : periodLabel;
   const left = unpaid(shown).length;
   $("total-note").textContent = left === shown.length ? `${count(left)} ${where}`
     : left ? `${left.toLocaleString("en-US")} of ${count(shown.length)} left to pay ${where}`
@@ -86,13 +99,16 @@ function render() {
   $("next").setAttribute("aria-label", `Next ${state.view}`);
   document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === state.view));
 
-  $("filter").replaceChildren(option("", "All billers"), ...sortedBillers().map(b => option(b.id, b.name)));
+  const types = el("optgroup", { label: "By type" }, option("kind:ola", "All OLA"), option("kind:legit", "All Legit"), option("kind:none", "Not classified"));
+  const names = el("optgroup", { label: "By name" }, ...sortedBillers().map(b => option(b.id, b.name)));
+  $("filter").replaceChildren(option("", "All billers"), ...(data.billers.length ? [types, names] : []));
   $("filter").value = state.filter;
   $("filter").classList.toggle("active", !!state.filter);
   $("currency").value = data.currency;
 
-  $("calendar").replaceChildren(all ? renderAll(shown) : state.view === "day" ? renderDay(shown) : renderGrid(start, end, shown));
-  renderBreakdown(inPeriod);
+  $("calendar").replaceChildren(all || state.view === "year" ? renderMonths(shown) : state.view === "day" ? renderDay(shown) : renderGrid(start, end, shown));
+  renderKindTotals(inPeriod);
+  renderBreakdown(state.filter.startsWith("kind:") ? shown : inPeriod);
   renderNotes();
 }
 
@@ -133,15 +149,16 @@ function renderGrid(start, end, shown) {
   return grid;
 }
 
-// Every month that has bills, with what's left to pay, what's paid, and both together.
+// A row for each month of the year, or in All for each month that has bills, with what's left to pay, what's paid, and both together.
 const monthShortFmt = fmt({ month: "short", year: "numeric" });
-function renderAll(bills) {
+function renderMonths(bills) {
   const box = el("div", { class: "all-view" });
-  if (!bills.length) {
-    box.append(el("p", { class: "quiet", textContent: state.filter ? `No bills from ${billerName(state.filter)}.` : "No bills yet." }));
+  const year = state.view === "year" ? state.anchor.getFullYear() : 0;
+  if (!year && !bills.length) {
+    box.append(el("p", { class: "quiet", textContent: state.filter ? `No bills from ${filterName()}.` : "No bills yet." }));
     return box;
   }
-  const months = new Map();
+  const months = new Map(year ? Array.from({ length: 12 }, (_, i) => [`${year}-${pad(i + 1)}`, []]) : []);
   for (const b of bills) {
     const key = b.date.slice(0, 7);
     if (!months.has(key)) months.set(key, []);
@@ -159,7 +176,7 @@ function renderAll(bills) {
         onclick: () => { state.view = "month"; state.anchor = first; render(); scrollTo(0, 0); },
       })), ...cells(list));
     })),
-    el("tfoot", {}, el("tr", {}, heading("All", "row"), ...cells(bills)))));
+    el("tfoot", {}, el("tr", {}, heading(year ? String(year) : "All", "row"), ...cells(bills)))));
   return box;
 }
 
@@ -174,7 +191,7 @@ function renderDay(bills) {
   const key = toKey(state.anchor);
   const box = el("div", { class: "day-view" });
   if (bills.length) box.append(el("ul", { class: "day-bills" }, ...bills.map(billRow)));
-  else box.append(el("p", { class: "quiet", textContent: state.filter ? `No bills from ${billerName(state.filter)} on this day.` : "No bills on this day." }));
+  else box.append(el("p", { class: "quiet", textContent: state.filter ? `No bills from ${filterName()} on this day.` : "No bills on this day." }));
   box.append(el("button", { type: "button", class: "btn", textContent: "Add bill to this day", onclick: () => openDay(key) }));
   return box;
 }
@@ -196,6 +213,23 @@ function billRow(bill) {
     el("button", { type: "button", class: "link danger", textContent: "Delete", "aria-label": `Delete ${name}, ${money(bill.cents)}`, onclick: () => deleteBill(bill) })));
 }
 
+function renderKindTotals(bills) {
+  const groups = [["ola", "OLA"], ["legit", "Legit"], ["none", "Not classified"]]
+    .map(([key, label]) => ({ filter: "kind:" + key, label, bills: bills.filter(b => inFilter(b.billerId, "kind:" + key)) }));
+  // "Not classified" only matters while some bills still need a type.
+  $("kind-totals").replaceChildren(...groups.filter(g => g.bills.length || g.filter !== "kind:none").map(totalRow));
+}
+
+// One line in the side panel. Selecting it filters the calendar; selecting it again clears the filter.
+function totalRow({ filter, label, bills, kind }) {
+  const paid = bills.length - unpaid(bills).length;
+  return el("li", {}, el("button", {
+    type: "button", "aria-pressed": state.filter === filter,
+    onclick: () => { state.filter = state.filter === filter ? "" : filter; render(); },
+  }, el("span", { class: "name" }, label, el("small", { textContent: [kind, count(bills.length), paid && `${paid} paid`].filter(Boolean).join(", ") })),
+    el("span", { class: "sum", textContent: totalText(bills) })));
+}
+
 function renderBreakdown(bills) {
   const totals = new Map();
   for (const b of bills) {
@@ -204,11 +238,7 @@ function renderBreakdown(bills) {
     totals.set(b.billerId, t);
   }
   $("breakdown").replaceChildren(...[...totals].sort((a, b) => b[1].cents - a[1].cents).map(([id, t]) =>
-    el("li", {}, el("button", {
-      type: "button", "aria-pressed": state.filter === id,
-      onclick: () => { state.filter = state.filter === id ? "" : id; render(); },
-    }, el("span", { class: "name" }, billerName(id), el("small", { textContent: count(t.bills.length) + (unpaid(t.bills).length < t.bills.length ? `, ${t.bills.length - unpaid(t.bills).length} paid` : "") })),
-      el("span", { class: "sum", textContent: totalText(t.bills) })))));
+    totalRow({ filter: id, label: billerName(id), bills: t.bills, kind: KINDS[kindOf(id)] })));
   $("breakdown-empty").textContent = totals.size ? "" : `No bills ${state.view === "all" ? "yet" : state.view === "day" ? "on this day" : "this " + state.view}. Choose "Add bill" to enter one.`;
 }
 
@@ -304,6 +334,8 @@ function fillBillers(selected) {
 }
 function toggleNewBiller() {
   $("new-biller-field").hidden = $("biller").value !== NEW;
+  $("kind-field").hidden = !$("biller").value;
+  $("kind").value = kindOf($("biller").value) ?? "";
   closeRename();
 }
 
@@ -377,7 +409,7 @@ async function submitBill(event) {
   clearError();
   $("submit").disabled = true;
   let problem = "";
-  if (newName) ({ id: billerId, problem } = await ensureBiller(newName));
+  if (newName) ({ id: billerId, problem } = await ensureBiller(newName, $("kind").value || null));
   const bill = { id: wasEditing, date, billerId, cents };
   const series = uid();
   const added = wasEditing ? [] : dates.map((d, i) => ({ id: dates.length > 1 ? `${series}-${i + 1}` : series, date: d, billerId, cents, paid: false }));
@@ -387,17 +419,17 @@ async function submitBill(event) {
   $("submit").disabled = false;
   if (problem) { $("form-error").textContent = problem; pull(); return; }
 
-  const hidden = state.filter && state.filter !== billerId ? " It's hidden from the calendar by your biller filter." : "";
+  const hidden = !inFilter(billerId) ? " It's hidden from the calendar by your biller filter." : "";
   if ($("day-dialog").open) openDay(date); else render();
   if (added.length > 1) toast(`Added ${count(added.length)} from ${billerName(billerId)}, ${money(cents)} each.${hidden}`, () => deleteBills(added));
   else toast(`${wasEditing ? "Saved" : "Added"} ${billerName(billerId)}, ${money(cents)}.${hidden}`);
 }
 
 // Finds the saved biller with this name, or saves a new one.
-async function ensureBiller(name) {
+async function ensureBiller(name, kind = null) {
   const existing = findBiller(name);
-  if (existing) return { id: existing.id, problem: "" };
-  const biller = { id: uid(), name };
+  if (existing) return { id: existing.id, problem: kind ? await changeKind(existing.id, kind) : "" };
+  const biller = { id: uid(), name, kind };
   const problem = await save(() => send.biller(biller), d => ({ ...d, billers: [...d.billers, biller] }));
   if (problem !== "DUPLICATE") return { id: biller.id, problem };
   // Another device saved the same name first, so use that one.
@@ -431,7 +463,7 @@ function deleteBill(bill) {
 }
 
 async function deleteBills(bills) {
-  const name = billerName(bills[0].billerId), ids = new Set(bills.map(b => b.id));
+  const name = billerName(bills[0].billerId), kind = kindOf(bills[0].billerId), ids = new Set(bills.map(b => b.id));
   const problem = await save(() => send.removeBills([...ids]), d => ({ ...d, bills: d.bills.filter(b => !ids.has(b.id)) }));
   if (problem) return toast(problem);
   refresh();
@@ -443,7 +475,7 @@ async function deleteBills(bills) {
     let problem = "";
     for (const b of bills) {
       let billerId = b.billerId;
-      if (!billerName(billerId)) ({ id: billerId, problem } = await ensureBiller(name));
+      if (!billerName(billerId)) ({ id: billerId, problem } = await ensureBiller(name, kind));
       if (problem) return toast(problem);
       restored.push({ ...b, billerId });
     }
@@ -515,15 +547,21 @@ async function deleteNote(note) {
 function renderBillers() {
   $("biller-error").textContent = "";
   $("billers-note").textContent = data.billers.length
-    ? "Change a name to rename it on every bill. A biller can be removed once it has no bills."
+    ? "Changing a name or type updates every bill from that biller. A biller can be removed once it has no bills."
     : "No billers saved yet. They're saved here the first time you add a bill.";
   $("biller-list").replaceChildren(...sortedBillers().map(b => {
     const n = data.bills.filter(x => x.billerId === b.id).length;
+    const kind = el("select", { "aria-label": `Type of ${b.name}`, onchange: async () => {
+      $("biller-error").textContent = await changeKind(b.id, kind.value || null);
+      kind.value = kindOf(b.id) ?? "";
+      render();
+    } }, ...kindOptions());
+    kind.value = b.kind ?? "";
     return el("li", {},
       el("input", { value: b.name, maxLength: 60, "aria-label": `Name of ${b.name}`, onchange: e => renameBiller(b.id, e.target) }),
-      el("span", { class: "quiet", textContent: count(n) }),
-      el("button", {
-        type: "button", class: "link danger", textContent: "Remove", disabled: n > 0, "aria-label": `Remove ${b.name}`,
+      kind,
+      n ? el("span", { class: "quiet", textContent: count(n) }) : el("button", {
+        type: "button", class: "link danger", textContent: "Remove", "aria-label": `Remove ${b.name}`,
         onclick: async () => {
           const problem = await save(() => send.removeBiller(b.id), d => ({ ...d, billers: d.billers.filter(x => x.id !== b.id) }));
           if (problem) await pull();
@@ -599,9 +637,10 @@ function hideToast() {
 /* ---------- Wiring ---------- */
 function move(step) {
   const d = state.anchor;
-  if (state.view === "month") {
-    const lastDay = new Date(d.getFullYear(), d.getMonth() + step + 1, 0).getDate();
-    state.anchor = new Date(d.getFullYear(), d.getMonth() + step, Math.min(d.getDate(), lastDay));
+  if (state.view === "month" || state.view === "year") {
+    const months = state.view === "year" ? step * 12 : step;
+    const lastDay = new Date(d.getFullYear(), d.getMonth() + months + 1, 0).getDate();
+    state.anchor = new Date(d.getFullYear(), d.getMonth() + months, Math.min(d.getDate(), lastDay));
   } else state.anchor = addDays(d, step * (state.view === "week" ? 7 : 1));
   render();
 }
@@ -622,6 +661,20 @@ $("note-cancel").onclick = () => setNoteForm();
 
 $("bill-form").onsubmit = submitBill;
 $("amount-choice").onchange = () => { clearError(); toggleAmount(); if ($("amount-choice").value === NEW) $("amount").focus(); else $("amount").value = ""; };
+$("kind").append(...kindOptions());
+// A saved biller's type is saved straight away. A new biller's is saved with its first bill.
+$("kind").onchange = async () => {
+  const id = $("biller").value;
+  if (id === NEW) return;
+  const problem = await changeKind(id, $("kind").value || null);
+  if ($("biller").value === id) $("kind").value = kindOf(id) ?? "";
+  if (problem) return toast(problem);
+  refresh();
+  toast(kindSaved(id));
+};
+$("subtotals").open = true;
+try { $("subtotals").open = localStorage.getItem(KEY + "-subtotals") !== "closed"; } catch { /* blocked storage */ }
+$("subtotals").ontoggle = () => { try { localStorage.setItem(KEY + "-subtotals", $("subtotals").open ? "open" : "closed"); } catch { /* lasts until the page closes */ } };
 $("rename-open").onclick = openRename;
 $("rename-save").onclick = saveRename;
 $("rename-cancel").onclick = () => { clearError(); closeRename(); $("biller").focus(); };

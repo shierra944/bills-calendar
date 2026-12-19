@@ -61,9 +61,10 @@
     <button type="button" class="btn icon" id="next"><span aria-hidden="true">›</span></button>
   </div>
   <div class="segments" role="group" aria-label="Show bills by">
-    <button type="button" data-view="month">Month</button>
-    <button type="button" data-view="week">Week</button>
     <button type="button" data-view="day">Day</button>
+    <button type="button" data-view="week">Week</button>
+    <button type="button" data-view="month">Month</button>
+    <button type="button" data-view="year">Year</button>
     <button type="button" data-view="all">All</button>
   </div>
   <div class="filter">
@@ -76,6 +77,10 @@
 <main class="layout">
   <section id="calendar" aria-label="Calendar"></section>
   <aside>
+    <details id="subtotals" class="subtotals">
+      <summary>OLA and Legit subtotals</summary>
+      <ul id="kind-totals" class="breakdown"></ul>
+    </details>
     <section class="notes" aria-labelledby="notes-title">
       <h2 id="notes-title">Notes</h2>
       <form id="note-form">
@@ -118,10 +123,16 @@
   <ul id="day-bills" class="day-bills"></ul>
   <form id="bill-form" novalidate>
     <h3 id="form-title"></h3>
-    <div class="field">
-      <label for="biller">Biller</label>
-      <select id="biller"></select>
-      <button type="button" class="link" id="rename-open">Rename this biller</button>
+    <div class="biller-row">
+      <div class="field">
+        <label for="biller">Biller</label>
+        <select id="biller"></select>
+        <button type="button" class="link" id="rename-open">Rename this biller</button>
+      </div>
+      <div class="field" id="kind-field">
+        <label for="kind">Type</label>
+        <select id="kind"></select>
+      </div>
     </div>
     <div class="field" id="rename-field" hidden>
       <label for="rename">New name</label>
