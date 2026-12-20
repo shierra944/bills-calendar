@@ -776,6 +776,11 @@ document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => {
   render();
   scrollBy(0, b.getBoundingClientRect().top - top);
 });
+// On phones the biller filter and Add bill sit below the frozen part, so it doesn't fill the screen.
+const phone = matchMedia("(max-width: 760px), (max-height: 500px)");
+const placeBillBar = () => phone.matches ? document.querySelector(".frozen").after($("bill-bar")) : document.querySelector(".toolbar").append($("bill-bar"));
+phone.onchange = placeBillBar;
+placeBillBar();
 $("filter").onchange = e => { state.filter = e.target.value; render(); };
 $("add").onclick = () => openDay(toKey(state.anchor));
 

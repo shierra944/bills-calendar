@@ -38,6 +38,7 @@
 </div>
 
 <div id="app" hidden>
+<div class="frozen">
 <header class="masthead">
   <h1 id="period" aria-live="polite"></h1>
   <div class="total">
@@ -67,11 +68,14 @@
     <button type="button" data-view="year">Year</button>
     <button type="button" data-view="all">All</button>
   </div>
-  <div class="filter">
-    <label for="filter">Biller</label>
-    <select id="filter"></select>
+  <div class="bill-bar" id="bill-bar">
+    <div class="filter">
+      <label for="filter">Biller</label>
+      <select id="filter"></select>
+    </div>
+    <button type="button" class="btn primary" id="add">Add bill</button>
   </div>
-  <button type="button" class="btn primary" id="add">Add bill</button>
+</div>
 </div>
 
 <main class="layout">

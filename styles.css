@@ -13,7 +13,7 @@
   --line: #bac6de; --red: #c81e2b; --marker: #ffe14a;
   color-scheme: light;
 }
-html { scroll-padding-top: 130px; }
+html { scroll-padding-top: 190px; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body {
@@ -30,11 +30,11 @@ button, select { cursor: pointer; }
 
 /* Period and total share one size: the two things people open this to read. */
 .masthead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 4px 40px;
-  /* Stays at the top while the calendar scrolls; the side margins cover the page's padding. */
-  position: sticky; top: 0; z-index: 2; margin: -28px -32px 0; padding: 20px 32px 10px; background: var(--page);
 }
+/* Stays at the top while the page scrolls; the side margins cover the page's padding. */
+.frozen { position: sticky; top: 0; z-index: 2; margin: -28px -32px 0; padding: 16px 32px 12px; background: var(--page); }
 h1, .total-amount {
-  font-size: clamp(38px, 5.6vw, 84px); line-height: 1; font-weight: 800; font-stretch: 66%; word-spacing: .08em;
+  font-size: clamp(38px, 4.8vw, 70px); line-height: 1; font-weight: 800; font-stretch: 66%; word-spacing: .08em;
 }
 .total { text-align: right; min-width: 0; margin-left: auto; }
 .total-amount { overflow-wrap: anywhere; }
@@ -43,7 +43,8 @@ h1, .total-amount {
 .eye:not(.is-hiding) .slash { display: none; }
 .total-note { margin-top: 4px; color: var(--muted); }
 
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 10px 0 16px; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 8px; }
+.bill-bar { display: flex; align-items: center; gap: 12px 20px; margin-left: auto; min-width: 0; }
 .group { display: flex; gap: 4px; }
 .btn, select, input:not([type=file]) {
   min-height: 42px; border: 1px solid var(--line); border-radius: 4px; background: var(--sheet); padding: 0 14px;
@@ -61,7 +62,9 @@ select { padding-right: 8px; max-width: 100%; }
 }
 .segments button:hover { color: var(--ink); }
 .segments button[aria-pressed=true] { color: var(--ink); border-bottom-color: var(--ink); }
-.filter { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
+.frozen + .bill-bar { margin: 4px 0 12px; }
+.frozen + .bill-bar .filter { flex: 1; }
+.filter { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .filter select { width: 210px; }
 .filter select.active { background: var(--marker); border-color: var(--ink); }
 
@@ -225,12 +228,16 @@ input::placeholder { color: #7a86a8; }
 @media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) {
   body { padding: 18px 12px; }
-  .masthead { margin: -18px -12px 0; padding: 12px 12px 8px; gap: 2px 16px; }
+  html { scroll-padding-top: 175px; }
+  .frozen { margin: -18px -12px 0; padding: 10px 12px 8px; }
+  .masthead { gap: 2px 16px; }
+  .bill-bar { gap: 10px; }
+  .frozen .btn:not(.eye), .segments button { min-height: 38px; }
   .masthead h1, .total-amount { font-size: 30px; }
   .total-note { margin-top: 0; font-size: 14px; }
   .btn.eye { min-height: 34px; padding: 0 8px; gap: 4px; font-size: 14px; margin: -2px 0; }
   .total-row { gap: 8px; }
-  .toolbar { gap: 10px; }
+  .toolbar { gap: 6px 10px; margin-top: 4px; }
   .segments { flex-basis: 100%; order: -1; justify-content: space-between; }
   .segments button { flex: 1; }
   .toolbar .group { flex: 1; }
@@ -238,9 +245,8 @@ input::placeholder { color: #7a86a8; }
   .all-view { padding: 8px 6px 12px; font-size: 14px; font-stretch: 82%; }
   .all-view th, .all-view td { padding: 8px 4px; }
   .all-view tfoot th, .all-view tfoot td { font-size: 15px; }
-  .filter { flex: 1 0 calc(100% - 130px); margin-left: 0; }
+  .filter { flex: 1; }
   .filter select { flex: 1; width: 0; }
-  #add { order: 1; }
   .month .cell { min-height: 74px; padding: 6px 4px; }
   .month .weekday { padding: 6px 4px; font-size: 12px; }
   .month .num { font-size: 26px; }
@@ -256,4 +262,14 @@ input::placeholder { color: #7a86a8; }
   .day-view { padding: 16px; }
   footer > .quiet, .account { margin-left: 0; }
   .auth { margin: 4vh auto; padding: 22px 18px; }
+}
+/* Short screens, such as a phone on its side: keep the frozen part small. */
+@media (max-height: 500px) {
+  .masthead h1, .total-amount { font-size: 28px; }
+  .frozen { padding-block: 6px; }
+  .toolbar { margin-top: 2px; }
+  .total-row { justify-content: flex-end; }
+  .total { display: flex; flex-wrap: wrap-reverse; align-items: center; justify-content: flex-end; gap: 0 12px; }
+  .total-note { margin: 0; }
+  .btn.eye { min-height: 32px; }
 }
