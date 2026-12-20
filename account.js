@@ -104,6 +104,7 @@ async function offerUpload() {
   if (!old?.bills.length || data.bills.length || data.billers.length) return;
   if (!confirm(`This browser has ${count(old.bills.length)} from before you had a login. Copy them to your account?`)) return;
   old.notes = [...data.notes, ...old.notes];
+  if (!old.subcategories.length) old.subcategories = data.subcategories;
   const problem = await save(() => send.everything(old), () => old);
   if (problem) return toast(problem);
   try { localStorage.setItem(KEY + "-uploaded", JSON.stringify(old)); localStorage.removeItem(KEY); } catch { /* the copy just stays */ }

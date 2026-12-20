@@ -3,7 +3,7 @@
 /* Where bills are kept.
    With config.js filled in: in the account's online database, with a copy in this browser for quick opening.
    With config.js blank: only in this browser.
-   Data shape: { billers: [{id, name, kind: "ola" | "legit" | null}], bills: [{id, date: "YYYY-MM-DD", billerId, cents, paid}], notes: [{id, body}], currency } */
+   Data shape: { billers: [{id, name, kind: "ola" | "legit" | null, subcategoryId}], subcategories: [{id, name}], bills: [{id, date: "YYYY-MM-DD", billerId, cents, paid}], notes: [{id, body}], currency } */
 const KEY = "bill-calendar";
 const CURRENCIES = ["PHP", "USD", "EUR", "GBP", "INR", "AUD", "CAD", "NZD", "SGD", "MYR", "HKD", "ZAR", "AED", "BRL", "MXN"];
 const DEFAULT_CURRENCY = "PHP";
@@ -21,7 +21,7 @@ let saves = 0;     // saves ever started, to spot replies that are older than a 
 let pulling = false;
 
 function emptyData() {
-  return { billers: [], bills: [], notes: [], currency: DEFAULT_CURRENCY };
+  return { billers: [], bills: [], subcategories: [], notes: [], currency: DEFAULT_CURRENCY };
 }
 
 function isDate(k) {
@@ -45,6 +45,14 @@ function validate(raw) {
       || !Number.isSafeInteger(b.cents) || b.cents <= 0 || b.cents > MAX_CENTS) return null;
     billIds.add(b.id);
   }
+  // Data saved before subcategories existed has none.
+  const subs = raw.subcategories ?? [], subIds = new Set(), subNames = new Set();
+  if (!Array.isArray(subs)) return null;
+  for (const c of subs) {
+    if (!c || typeof c.id !== "string" || !c.id || c.id.length > 64 || subIds.has(c.id)) return null;
+    if (typeof c.name !== "string" || !c.name.trim() || c.name.length > 60 || subNames.has(c.name.toLowerCase())) return null;
+    subIds.add(c.id); subNames.add(c.name.toLowerCase());
+  }
   // Data saved before notes existed has none.
   const notes = raw.notes ?? [], noteIds = new Set();
   if (!Array.isArray(notes)) return null;
@@ -54,7 +62,10 @@ function validate(raw) {
     noteIds.add(n.id);
   }
   return {
-    billers: raw.billers.map(({ id, name, kind }) => ({ id, name, kind: Object.hasOwn(KINDS, kind) ? kind : null })),
+    billers: raw.billers.map(({ id, name, kind, subcategoryId }) => ({
+      id, name, kind: Object.hasOwn(KINDS, kind) ? kind : null, subcategoryId: subIds.has(subcategoryId) ? subcategoryId : null,
+    })),
+    subcategories: subs.map(({ id, name }) => ({ id, name })),
     bills: raw.bills.map(({ id, date, billerId, cents, paid }) => ({ id, date, billerId, cents, paid: paid === true })),
     notes: notes.map(({ id, body }) => ({ id, body })),
     currency: CURRENCIES.includes(raw.currency) ? raw.currency : DEFAULT_CURRENCY,
@@ -84,9 +95,12 @@ async function ask(query) {
   return result;
 }
 const send = {
-  // Leaving out `kind` keeps whatever the database has.
-  biller: ({ id, name, kind }) => ask(cloud.from("billers").upsert({ id, name, kind: kind || undefined })),
+  // Leaving out the type or subcategory keeps whatever the database has.
+  biller: b => ask(cloud.from("billers").upsert({ id: b.id, name: b.name, kind: b.kind || undefined, subcategory_id: b.subcategoryId || undefined })),
   kind: (id, kind) => ask(cloud.from("billers").update({ kind }).eq("id", id)),
+  billerSubcategory: (id, subcategoryId) => ask(cloud.from("billers").update({ subcategory_id: subcategoryId }).eq("id", id)),
+  subcategory: ({ id, name }) => ask(cloud.from("subcategories").upsert({ id, name })),
+  removeSubcategory: id => ask(cloud.from("subcategories").delete().eq("id", id)),
   removeBiller: id => ask(cloud.from("billers").delete().eq("id", id)),
   // Leaving out `paid` keeps whatever the database has.
   bill: b => ask(cloud.from("bills").upsert({ id: b.id, due: b.date, biller_id: b.billerId, cents: b.cents, paid: b.paid })),
@@ -114,7 +128,7 @@ async function save(online, apply) {
   try { await online(); }
   catch (error) {
     if (error.code === "23505") return "DUPLICATE";
-    if (error.code === "23503") return "Not saved. That biller was changed on another device. Try again.";
+    if (error.code === "23503") return "Not saved. Something it needs was changed on another device. Try again.";
     if (error.code) return `Not saved. The database refused it (${error.code}).`;
     return "Not saved. Check your internet connection and try again.";
   }

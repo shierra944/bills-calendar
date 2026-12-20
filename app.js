@@ -37,6 +37,7 @@ try { totalsHidden = localStorage.getItem(KEY + "-hide-totals") === "1"; } catch
 const totalText = bills => totalsHidden ? "••••" : money(sum(unpaid(bills)));
 const count = n => `${n.toLocaleString("en-US")} ${n === 1 ? "bill" : "bills"}`;
 const billerName = id => data.billers.find(b => b.id === id)?.name ?? "";
+const sortedSubcategories = () => [...data.subcategories].sort((a, b) => a.name.localeCompare(b.name));
 const sortedBillers = () => [...data.billers].sort((a, b) => a.name.localeCompare(b.name));
 const cleanName = s => s.trim().replace(/\s+/g, " ");
 const findBiller = name => data.billers.find(b => b.name.toLowerCase() === name.toLowerCase());
@@ -61,10 +62,17 @@ function el(tag, props = {}, ...children) {
 }
 const option = (value, label) => el("option", { value, textContent: label });
 
-/* The filter is empty, a biller's id, or "kind:" followed by ola, legit or none. */
+/* The filter is empty, a biller's id, "kind:" followed by ola, legit or none, or "sub:" followed by a subcategory's id or none. */
 const kindOf = billerId => data.billers.find(b => b.id === billerId)?.kind ?? null;
-const inFilter = (billerId, filter = state.filter) => !filter || (filter.startsWith("kind:") ? (kindOf(billerId) ?? "none") === filter.slice(5) : billerId === filter);
-const filterName = () => state.filter.startsWith("kind:") ? { ola: "OLA billers", legit: "Legit billers", none: "unclassified billers" }[state.filter.slice(5)] : billerName(state.filter);
+const subcategoryOf = billerId => data.billers.find(b => b.id === billerId)?.subcategoryId ?? null;
+const subcategoryName = id => data.subcategories.find(c => c.id === id)?.name ?? "";
+const isGroupFilter = filter => /^(kind|sub):/.test(filter);
+const inFilter = (billerId, filter = state.filter) => !filter
+  || (filter.startsWith("kind:") ? (kindOf(billerId) ?? "none") === filter.slice(5)
+    : filter.startsWith("sub:") ? (subcategoryOf(billerId) ?? "none") === filter.slice(4) : billerId === filter);
+const filterName = () => state.filter.startsWith("kind:") ? { ola: "OLA billers", legit: "Legit billers", none: "unclassified billers" }[state.filter.slice(5)]
+  : state.filter === "sub:none" ? "billers with no subcategory"
+  : state.filter.startsWith("sub:") ? subcategoryName(state.filter.slice(4)) : billerName(state.filter);
 const kindOptions = () => [option("", "Not classified"), ...Object.entries(KINDS).map(([k, label]) => option(k, label))];
 
 async function changeKind(id, kind) {
@@ -100,15 +108,17 @@ function render() {
   document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === state.view));
 
   const types = el("optgroup", { label: "By type" }, option("kind:ola", "All OLA"), option("kind:legit", "All Legit"), option("kind:none", "Not classified"));
+  const subs = el("optgroup", { label: "By subcategory" }, ...sortedSubcategories().map(c => option("sub:" + c.id, c.name)), option("sub:none", "No subcategory"));
   const names = el("optgroup", { label: "By name" }, ...sortedBillers().map(b => option(b.id, b.name)));
-  $("filter").replaceChildren(option("", "All billers"), ...(data.billers.length ? [types, names] : []));
+  $("filter").replaceChildren(option("", "All billers"), ...(data.billers.length ? [types, ...(data.subcategories.length ? [subs] : []), names] : []));
   $("filter").value = state.filter;
   $("filter").classList.toggle("active", !!state.filter);
   $("currency").value = data.currency;
 
   $("calendar").replaceChildren(all || state.view === "year" ? renderMonths(shown) : state.view === "day" ? renderDay(shown) : renderGrid(start, end, shown));
   renderKindTotals(inPeriod);
-  renderBreakdown(state.filter.startsWith("kind:") ? shown : inPeriod);
+  renderSubcategoryTotals(inPeriod);
+  renderBreakdown(isGroupFilter(state.filter) ? shown : inPeriod);
   renderNotes();
 }
 
@@ -220,6 +230,15 @@ function renderKindTotals(bills) {
   $("kind-totals").replaceChildren(...groups.filter(g => g.bills.length || g.filter !== "kind:none").map(totalRow));
 }
 
+function renderSubcategoryTotals(bills) {
+  const any = data.subcategories.length > 0;
+  const groups = [...sortedSubcategories().map(c => ({ filter: "sub:" + c.id, label: c.name })), { filter: "sub:none", label: "No subcategory" }]
+    .map(g => ({ ...g, bills: bills.filter(b => inFilter(b.billerId, g.filter)) }));
+  $("subcategory-totals").replaceChildren(...(any ? groups.filter(g => g.bills.length || g.filter !== "sub:none").map(totalRow) : []));
+  $("subcategory-empty").hidden = any;
+  $("manage-subcategories").textContent = any ? "Edit subcategories" : "Create a subcategory";
+}
+
 // One line in the side panel. Selecting it filters the calendar; selecting it again clears the filter.
 function totalRow({ filter, label, bills, kind }) {
   const paid = bills.length - unpaid(bills).length;
@@ -238,7 +257,7 @@ function renderBreakdown(bills) {
     totals.set(b.billerId, t);
   }
   $("breakdown").replaceChildren(...[...totals].sort((a, b) => b[1].cents - a[1].cents).map(([id, t]) =>
-    totalRow({ filter: id, label: billerName(id), bills: t.bills, kind: KINDS[kindOf(id)] })));
+    totalRow({ filter: id, label: billerName(id), bills: t.bills, kind: [KINDS[kindOf(id)], subcategoryName(subcategoryOf(id))].filter(Boolean).join(", ") })));
   $("breakdown-empty").textContent = totals.size ? "" : `No bills ${state.view === "all" ? "yet" : state.view === "day" ? "on this day" : "this " + state.view}. Choose "Add bill" to enter one.`;
 }
 
@@ -426,10 +445,10 @@ async function submitBill(event) {
 }
 
 // Finds the saved biller with this name, or saves a new one.
-async function ensureBiller(name, kind = null) {
+async function ensureBiller(name, kind = null, subcategoryId = null) {
   const existing = findBiller(name);
   if (existing) return { id: existing.id, problem: kind ? await changeKind(existing.id, kind) : "" };
-  const biller = { id: uid(), name, kind };
+  const biller = { id: uid(), name, kind, subcategoryId: subcategoryName(subcategoryId) ? subcategoryId : null };
   const problem = await save(() => send.biller(biller), d => ({ ...d, billers: [...d.billers, biller] }));
   if (problem !== "DUPLICATE") return { id: biller.id, problem };
   // Another device saved the same name first, so use that one.
@@ -463,7 +482,7 @@ function deleteBill(bill) {
 }
 
 async function deleteBills(bills) {
-  const name = billerName(bills[0].billerId), kind = kindOf(bills[0].billerId), ids = new Set(bills.map(b => b.id));
+  const name = billerName(bills[0].billerId), kind = kindOf(bills[0].billerId), subcategoryId = subcategoryOf(bills[0].billerId), ids = new Set(bills.map(b => b.id));
   const problem = await save(() => send.removeBills([...ids]), d => ({ ...d, bills: d.bills.filter(b => !ids.has(b.id)) }));
   if (problem) return toast(problem);
   refresh();
@@ -475,7 +494,7 @@ async function deleteBills(bills) {
     let problem = "";
     for (const b of bills) {
       let billerId = b.billerId;
-      if (!billerName(billerId)) ({ id: billerId, problem } = await ensureBiller(name, kind));
+      if (!billerName(billerId)) ({ id: billerId, problem } = await ensureBiller(name, kind, subcategoryId));
       if (problem) return toast(problem);
       restored.push({ ...b, billerId });
     }
@@ -590,6 +609,83 @@ async function renameBiller(id, input) {
   render();
 }
 
+/* ---------- Subcategories ---------- */
+const openSubcategories = new Set();
+
+function renderSubcategories() {
+  $("subcategory-list").replaceChildren(...sortedSubcategories().map(c => {
+    const members = data.billers.filter(b => b.subcategoryId === c.id).length;
+    const box = el("details", { class: "subcategory", open: openSubcategories.has(c.id) },
+      el("summary", {}, el("strong", { textContent: c.name }), el("span", { class: "quiet", textContent: `${members} ${members === 1 ? "biller" : "billers"}` })),
+      el("div", { class: "subcategory-body" },
+        el("div", { class: "field" }, el("label", { htmlFor: "sub-name-" + c.id, textContent: "Name" }),
+          el("input", { id: "sub-name-" + c.id, value: c.name, maxLength: 60, autocomplete: "off", onchange: e => renameSubcategory(c.id, e.target.value) })),
+        el("fieldset", {}, el("legend", { textContent: data.billers.length ? "Billers in this subcategory" : "No billers saved yet. Add a bill first." }),
+          ...sortedBillers().map(b => {
+            const tick = el("input", { type: "checkbox", checked: b.subcategoryId === c.id, onchange: () => moveBiller(b.id, tick.checked ? c.id : null, tick.dataset.tick) });
+            tick.dataset.tick = `${c.id}/${b.id}`;
+            const other = b.subcategoryId !== c.id && subcategoryName(b.subcategoryId);
+            return el("label", {}, tick, el("span", {}, b.name, ...(other ? [" ", el("small", { textContent: `(now in ${other})` })] : [])));
+          })),
+        el("button", { type: "button", class: "link danger", textContent: "Delete subcategory", "aria-label": `Delete subcategory ${c.name}`, onclick: () => deleteSubcategory(c, members) })));
+    box.ontoggle = () => box.open ? openSubcategories.add(c.id) : openSubcategories.delete(c.id);
+    return box;
+  }));
+}
+
+// Shows the outcome of a change: redraws everything, or explains why it wasn't saved.
+function subcategoriesChanged(problem) {
+  renderSubcategories();
+  refresh();
+  $("subcategory-error").textContent = problem;
+}
+
+// Returns why a name can't be used, or "".
+function subcategoryNameProblem(name, id) {
+  if (!name) return "Enter a name for the subcategory.";
+  return data.subcategories.some(c => c.id !== id && c.name.toLowerCase() === name.toLowerCase()) ? `You already have a subcategory called "${name}".` : "";
+}
+
+async function saveSubcategory(id, text) {
+  const name = cleanName(text);
+  let problem = subcategoryNameProblem(name, id);
+  if (problem) return problem;
+  problem = await save(() => send.subcategory({ id, name }), d => ({
+    ...d, subcategories: d.subcategories.some(c => c.id === id) ? d.subcategories.map(c => c.id === id ? { id, name } : c) : [...d.subcategories, { id, name }],
+  }));
+  if (problem !== "DUPLICATE") return problem;
+  await pull();
+  return `You already have a subcategory called "${name}".`;
+}
+
+async function createSubcategory(event) {
+  event.preventDefault();
+  const id = uid();
+  const problem = await saveSubcategory(id, $("subcategory-name").value);
+  if (!problem) { $("subcategory-name").value = ""; openSubcategories.clear(); openSubcategories.add(id); }
+  subcategoriesChanged(problem);
+  if (problem) $("subcategory-name").focus();
+  else $("sub-name-" + id).closest("details").querySelector("input[type=checkbox]")?.focus();
+}
+
+async function renameSubcategory(id, text) {
+  subcategoriesChanged(await saveSubcategory(id, text));
+}
+
+async function moveBiller(id, subcategoryId, tick) {
+  const problem = await save(() => send.billerSubcategory(id, subcategoryId), d => ({ ...d, billers: d.billers.map(b => b.id === id ? { ...b, subcategoryId } : b) }));
+  subcategoriesChanged(problem);
+  document.querySelector(`[data-tick="${tick}"]`)?.focus();
+}
+
+async function deleteSubcategory(c, members) {
+  if (!confirm(`Delete the subcategory "${c.name}"?${members ? " Its billers and their bills are kept." : ""}`)) return;
+  subcategoriesChanged(await save(() => send.removeSubcategory(c.id), d => ({
+    ...d, subcategories: d.subcategories.filter(x => x.id !== c.id), billers: d.billers.map(b => b.subcategoryId === c.id ? { ...b, subcategoryId: null } : b),
+  })));
+  $("subcategory-name").focus();
+}
+
 /* ---------- Backup ---------- */
 function exportBackup() {
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
@@ -604,8 +700,9 @@ async function importBackup(event) {
   try {
     const raw = JSON.parse(await file.text());
     next = validate(raw);
-    // Backups from before notes existed leave the notes alone.
+    // Backups from before notes or subcategories existed leave those alone.
     if (next && !raw.notes) next.notes = data.notes;
+    if (next && !raw.subcategories) next.subcategories = data.subcategories;
   } catch { /* handled below */ }
   $("import-file").value = "";
   if (!next) return toast("That file isn't a bill calendar backup. Nothing was changed.");
@@ -672,9 +769,19 @@ $("kind").onchange = async () => {
   refresh();
   toast(kindSaved(id));
 };
-$("subtotals").open = true;
-try { $("subtotals").open = localStorage.getItem(KEY + "-subtotals") !== "closed"; } catch { /* blocked storage */ }
-$("subtotals").ontoggle = () => { try { localStorage.setItem(KEY + "-subtotals", $("subtotals").open ? "open" : "closed"); } catch { /* lasts until the page closes */ } };
+// Each device remembers which side panels are open.
+for (const id of ["subtotals", "subcategory-panel"]) {
+  const panel = $(id), key = `${KEY}-${id}`;
+  panel.open = true;
+  try { panel.open = localStorage.getItem(key) !== "closed"; } catch { /* blocked storage */ }
+  panel.ontoggle = () => { try { localStorage.setItem(key, panel.open ? "open" : "closed"); } catch { /* lasts until the page closes */ } };
+}
+$("manage-subcategories").onclick = () => {
+  $("subcategory-error").textContent = "";
+  renderSubcategories();
+  $("subcategories-dialog").showModal();
+};
+$("subcategory-form").onsubmit = createSubcategory;
 $("rename-open").onclick = openRename;
 $("rename-save").onclick = saveRename;
 $("rename-cancel").onclick = () => { clearError(); closeRename(); $("biller").focus(); };

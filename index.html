@@ -81,6 +81,12 @@
       <summary>OLA and Legit subtotals</summary>
       <ul id="kind-totals" class="breakdown"></ul>
     </details>
+    <details id="subcategory-panel" class="subtotals">
+      <summary>Subcategories</summary>
+      <ul id="subcategory-totals" class="breakdown"></ul>
+      <p id="subcategory-empty" class="quiet">Group your billers any way you like, and see a total for each group.</p>
+      <button type="button" class="btn" id="manage-subcategories"></button>
+    </details>
     <section class="notes" aria-labelledby="notes-title">
       <h2 id="notes-title">Notes</h2>
       <form id="note-form">
@@ -179,6 +185,22 @@
     <button type="button" class="btn" id="delete-later"></button>
     <button type="button" class="btn" data-close>Cancel</button>
   </div>
+</dialog>
+
+<dialog id="subcategories-dialog" aria-labelledby="subcategories-title">
+  <div class="dialog-head">
+    <h2 id="subcategories-title">Subcategories</h2>
+    <button type="button" class="btn icon" data-close aria-label="Close"><span aria-hidden="true">×</span></button>
+  </div>
+  <form id="subcategory-form" novalidate>
+    <label for="subcategory-name">New subcategory name</label>
+    <div class="actions">
+      <input id="subcategory-name" maxlength="60" autocomplete="off" placeholder="Loans">
+      <button type="submit" class="btn primary">Create</button>
+    </div>
+  </form>
+  <p id="subcategory-error" class="error" role="alert"></p>
+  <div id="subcategory-list"></div>
 </dialog>
 
 <dialog id="billers-dialog" aria-labelledby="billers-title">

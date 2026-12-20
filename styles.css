@@ -183,6 +183,22 @@ input::placeholder { color: #7a86a8; }
 #rename-hint { margin: 6px 0 8px; }
 #series-text { margin: 12px 0 18px; }
 #until-hint:not(:empty) { margin-top: 6px; }
+#manage-subcategories { margin-top: 12px; }
+#subcategory-form label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+#subcategory-form input { flex: 1 1 200px; min-width: 0; }
+#subcategory-form { margin-bottom: 14px; }
+.subcategory { border-top: 1px solid var(--line); }
+.subcategory summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 12px 2px; cursor: pointer; }
+.subcategory summary::before { content: "▸"; color: var(--muted); }
+.subcategory[open] summary::before { content: "▾"; }
+.subcategory summary::-webkit-details-marker { display: none; }
+.subcategory summary strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.subcategory-body { padding: 2px 2px 16px 22px; }
+.subcategory fieldset { border: 0; margin: 0; padding: 0; }
+.subcategory legend { padding: 0; font-size: 14px; font-weight: 600; }
+.subcategory fieldset label { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 16px; font-weight: 450; margin: 0; overflow-wrap: anywhere; }
+.subcategory input[type=checkbox] { width: 20px; height: 20px; min-height: 0; flex: none; padding: 0; accent-color: var(--ink); }
+.subcategory fieldset small { color: var(--muted); font-size: 13px; }
 .biller-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .biller-list input { flex: 1 1 200px; min-width: 0; }
 .biller-list select { flex: none; width: 145px; }
