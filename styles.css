@@ -112,6 +112,7 @@ button.cell:focus-visible { outline-offset: -3px; }
 .paid-choice { display: flex; margin-right: auto; }
 .paid-choice button { min-height: 38px; padding: 0 14px; border: 1px solid var(--line); background: var(--sheet); font-size: 14px; font-weight: 600; color: var(--muted); }
 .paid-choice button:first-child { border-radius: 4px 0 0 4px; border-right: 0; }
+.paid-choice button:not(:first-child):not(:last-child) { border-right: 0; }
 .paid-choice button:last-child { border-radius: 0 4px 4px 0; }
 .paid-choice button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
 .bill-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -183,6 +184,16 @@ input::placeholder { color: #7a86a8; }
 #rename-hint { margin: 6px 0 8px; }
 #series-text { margin: 12px 0 18px; }
 #until-hint:not(:empty) { margin-top: 6px; }
+#subcategory-period { margin: 6px 0 4px; }
+#subcategory-range { margin-top: 6px; }
+.group-head { display: flex; border-bottom: 1px solid var(--line); }
+.breakdown .group-head button { border-bottom: 0; font-weight: 650; }
+.breakdown .group-head small { font-weight: 450; }
+.breakdown .group-head .expand { width: 32px; flex: none; justify-content: center; align-items: center; padding: 0; color: var(--ink); font-size: 22px; line-height: 1; }
+.expand::before { content: "▸"; }
+.expand[aria-expanded=true]::before { content: "▾"; }
+.members { margin-left: 32px; }
+.members button { padding-block: 6px; font-size: 15px; }
 #manage-subcategories { margin-top: 12px; }
 #subcategory-form label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
 #subcategory-form input { flex: 1 1 200px; min-width: 0; }

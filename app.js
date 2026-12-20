@@ -232,11 +232,36 @@ function renderKindTotals(bills) {
 
 function renderSubcategoryTotals(bills) {
   const any = data.subcategories.length > 0;
+  $("subcategory-period").hidden = !any;
+  $("subcategory-range").textContent = $("period").textContent;
   const groups = [...sortedSubcategories().map(c => ({ filter: "sub:" + c.id, label: c.name })), { filter: "sub:none", label: "No subcategory" }]
     .map(g => ({ ...g, bills: bills.filter(b => inFilter(b.billerId, g.filter)) }));
-  $("subcategory-totals").replaceChildren(...(any ? groups.filter(g => g.bills.length || g.filter !== "sub:none").map(totalRow) : []));
+  $("subcategory-totals").replaceChildren(...(any ? groups.filter(g => g.bills.length || g.filter !== "sub:none").map(subcategoryRow) : []));
   $("subcategory-empty").hidden = any;
   $("manage-subcategories").textContent = any ? "Edit subcategories" : "Create a subcategory";
+}
+
+// Subcategories whose billers are folded away on this device. The ungrouped billers start folded.
+let folded = new Set(["sub:none"]);
+try { folded = new Set(JSON.parse(localStorage.getItem(KEY + "-folded")) ?? folded); } catch { /* blocked storage or unreadable */ }
+
+// A subcategory's total, with each of its billers' subtotals underneath.
+function subcategoryRow(group) {
+  const members = data.billers.filter(b => inFilter(b.id, group.filter))
+    .map(b => ({ filter: b.id, label: b.name, bills: group.bills.filter(x => x.billerId === b.id), kind: KINDS[b.kind] }))
+    // A named subcategory always lists all its billers, even those with nothing in this period.
+    .filter(m => m.bills.length || group.filter !== "sub:none")
+    .sort((a, b) => sum(unpaid(b.bills)) - sum(unpaid(a.bills)) || a.label.localeCompare(b.label));
+  const list = el("ul", { class: "members", hidden: folded.has(group.filter) }, ...members.map(totalRow));
+  const expand = el("button", { type: "button", class: "expand", "aria-label": `Billers in ${group.label}`, "aria-expanded": !list.hidden, onclick: () => {
+    list.hidden = !list.hidden;
+    expand.setAttribute("aria-expanded", !list.hidden);
+    list.hidden ? folded.add(group.filter) : folded.delete(group.filter);
+    try { localStorage.setItem(KEY + "-folded", JSON.stringify([...folded])); } catch { /* lasts until the page closes */ }
+  } });
+  if (!members.length) list.append(el("li", { class: "quiet", textContent: "No billers in this subcategory yet." }));
+  const row = totalRow(group);
+  return el("li", {}, el("div", { class: "group-head" }, expand, row.firstChild), list);
 }
 
 // One line in the side panel. Selecting it filters the calendar; selecting it again clears the filter.
@@ -744,7 +769,13 @@ function move(step) {
 $("prev").onclick = () => move(-1);
 $("next").onclick = () => move(1);
 $("today").onclick = () => { if (state.view === "all") state.view = "month"; state.anchor = fromKey(toKey(new Date())); render(); };
-document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { state.view = b.dataset.view; render(); });
+document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => {
+  // The calendar changes height, so keep the tapped button where it was on screen.
+  const top = b.getBoundingClientRect().top;
+  state.view = b.dataset.view;
+  render();
+  scrollBy(0, b.getBoundingClientRect().top - top);
+});
 $("filter").onchange = e => { state.filter = e.target.value; render(); };
 $("add").onclick = () => openDay(toKey(state.anchor));
 
